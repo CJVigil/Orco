@@ -26,7 +26,7 @@ import { parsePolicy } from './policies.js';
 import type { Task, TaskState, TaskStep } from './tasks.js';
 import type { Approval } from './approvals.js';
 import type { Question, QuestionTarget } from './questions.js';
-import { byWorkOrder, type Priority, type StatusCategory, type TicketFilter, type TicketInput } from './tickets.js';
+import { byWorkOrder, checkProgress, type Priority, type StatusCategory, type TicketFilter, type TicketInput } from './tickets.js';
 import { importTickets, parseImport } from './import.js';
 import { SESSION_TTL_MS } from './signins.js';
 import { normalizeIdentity } from './identities.js';
@@ -246,6 +246,7 @@ function ticketInput(body: Record<string, unknown> | undefined): TicketInput {
     blockedByAdd: list(b.blockedByAdd, 'blockedByAdd', 'string'),
     blockedByRemove: list(b.blockedByRemove, 'blockedByRemove', 'string'),
     blockedReason: str(b.blockedReason, 'blockedReason'),
+    progress: b.progress === undefined || b.progress === null ? (b.progress as null | undefined) : checkProgress(b.progress),
     duplicateOf: str(b.duplicateOf, 'duplicateOf'),
     supersededBy: str(b.supersededBy, 'supersededBy'),
     nextStep: str(b.nextStep, 'nextStep'),

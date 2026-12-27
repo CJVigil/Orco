@@ -3,7 +3,7 @@ import { describeRules, titleIssue } from './titles.js';
 import { READ_ONLY_TOOLS, TOOLS } from './tooltable.js';
 import { messageLink, taskLink, ticketLink, withUrl } from './links.js';
 import { createRequire } from 'node:module';
-import { sessionLink } from './tickets.js';
+import { checkProgress, sessionLink } from './tickets.js';
 import { dayReport } from './report.js';
 import { contextPack } from './pack.js';
 import { quotesIn } from './quotes.js';
@@ -268,6 +268,7 @@ function formatTicketSummary(t: TicketSummary) {
     ...(t.waitsOn.length ? { waits_on: t.waitsOn } : {}),
     ...(t.needsReviewFrom.length ? { needs_review_from: t.needsReviewFrom, note_on_review: 'Ask an owner with request_review (stops and look_closely help them); Done and deploy approvals wait for it.' } : {}),
     criteria: t.criteria.total ? `${t.criteria.done}/${t.criteria.total}` : null,
+    ...(t.progress ? { progress: `${t.progress.percent}%${t.progress.from === 'manual' ? ' (set by hand)' : ' (from criteria)'}` } : {}),
     ...(t.nextStep ? { next_step: t.nextStep.for ? `${t.nextStep.text} (for ${t.nextStep.for})` : t.nextStep.text } : {}),
     ...(t.waitingOn
       ? {
@@ -381,6 +382,11 @@ const ticketFields = {
     .max(MAX_BLOCKED_REASON)
     .optional()
     .describe('Mark the ticket blocked on something outside the project ("waiting on the vendor"), on one line; empty clears it'),
+  progress: z
+    .union([z.number().min(0).max(100), z.string().max(20)])
+    .nullable()
+    .optional()
+    .describe('How far along it is, 0-100 (or "half", "quarter", "almost"), for tickets without acceptance criteria; criteria decide progress when there are any. null clears it'),
   next_step: z.string().max(MAX_LINE).optional().describe('The one next thing to do, one line; shown on the card and at the top of the ticket. Keep it current; empty clears it'),
   next_step_for: z.string().nullable().optional().describe('Who the next step is for: a person or agent'),
   waiting_on: z
@@ -429,6 +435,7 @@ function ticketInput(args: TicketArgs): TicketInput {
     blockedByAdd: args.blocked_by_add,
     blockedByRemove: args.blocked_by_remove,
     blockedReason: args.blocked_reason,
+    progress: args.progress === undefined || args.progress === null ? args.progress : checkProgress(args.progress),
     duplicateOf: args.duplicate_of,
     supersededBy: args.superseded_by,
     nextStep: args.next_step,

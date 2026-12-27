@@ -172,6 +172,13 @@ export interface TicketSummary {
   /** Waiting on an unfinished ticket or on something outside. */
   blocked: boolean;
   criteria: { done: number; total: number };
+  /**
+   * How far along it is, 0-100 (#153): from its acceptance criteria when it has any, otherwise the
+   * value a person or agent set. null when neither.
+   */
+  progress: { percent: number; from: 'checklist' | 'manual' } | null;
+  /** The value set by hand, kept even while a checklist decides progress. */
+  manualProgress: number | null;
   /** The one next thing to do, and who it is for. */
   nextStep: { text: string; for: string | null } | null;
   /**
@@ -261,6 +268,20 @@ export function sessionLink(raw: string | null | undefined): string | null {
   return url.href;
 }
 
+/** A progress value as given (a number, or "50%", "half"), checked to 0-100. */
+export function checkProgress(value: unknown): number {
+  const words: Record<string, number> = { none: 0, started: 10, quarter: 25, half: 50, halfway: 50, 'three quarters': 75, almost: 90, done: 100 };
+  const text = typeof value === 'string' ? value.trim().toLowerCase().replace(/%$/, '') : value;
+  const n = typeof text === 'string' ? (text in words ? words[text]! : Number(text)) : Number(text);
+  if (!Number.isFinite(n) || n < 0 || n > 100) throw new OrcoError('invalid', 'Progress is a percentage from 0 to 100 (or half, quarter, almost, done)');
+  return Math.round(n);
+}
+
+function ticketProgress(criteria: { done: number; total: number } | undefined, manual: number | null): Ticket['progress'] {
+  if (criteria?.total) return { percent: Math.round((criteria.done / criteria.total) * 100), from: 'checklist' };
+  return manual === null ? null : { percent: manual, from: 'manual' };
+}
+
 export interface TicketInput {
   /** Close it Done with required checklist items open: a project or org admin's one-line reason (#110). */
   doneOverride?: string;
@@ -294,6 +315,8 @@ export interface TicketInput {
   blockedByRemove?: string[];
   /** Mark the ticket blocked on something outside the project; empty clears it. */
   blockedReason?: string;
+  /** How far along it is, 0-100, for tickets without a checklist (#153); null clears it. */
+  progress?: number | null;
   /** The one next thing to do, at most 140 characters; empty clears it. */
   nextStep?: string;
   /** Who the next step is for (a person or agent), or null. */
@@ -389,6 +412,7 @@ interface TicketRow {
   handoff_by: string | null;
   handoff_at: string | null;
   blocked_reason: string;
+  progress: number | null;
   closed_reason: 'duplicate' | 'superseded' | null;
   next_step: string | null;
   next_step_for: string | null;
@@ -418,7 +442,7 @@ const TICKET_SELECT = `
          t.cycle_id, cy.number AS cycle_number, t.task_id, tk.state AS task_state, tk.updated_at AS task_since, tk.steps AS task_steps,
          ap.state AS task_approval_state,
          (SELECT q.id FROM questions q WHERE q.task_id = t.task_id AND q.state = 'open') AS task_open_question,
-         t.handoff, hb.name AS handoff_by, t.handoff_at, t.blocked_reason, t.closed_reason, t.closed_for,
+         t.handoff, hb.name AS handoff_by, t.handoff_at, t.blocked_reason, t.progress, t.closed_reason, t.closed_for,
          t.next_step, nsf.name AS next_step_for, t.waiting_on AS waiting_on_id, wo.name AS waiting_on, t.waiting_ask, t.waiting_since, t.waiting_snoozed_until, t.waiting_options, t.status_changed_at,
          t.folder_id, f.name AS folder, f.emoji AS folder_emoji,
          t.sort, t.created_at, t.updated_at, t.started_at, t.completed_at, t.private, t.creator_id
@@ -617,6 +641,7 @@ export class Tickets {
         this.store.db.prepare(`UPDATE tickets SET handoff = ?, handoff_by = ?, handoff_at = ${NOW_SQL} WHERE id = ?`).run(handoff, actor.id, id);
       }
       if (blockedReason) this.store.db.prepare('UPDATE tickets SET blocked_reason = ? WHERE id = ?').run(blockedReason, id);
+      if (input.progress !== undefined && input.progress !== null) this.store.db.prepare('UPDATE tickets SET progress = ? WHERE id = ?').run(checkProgress(input.progress), id);
       if (input.private) this.store.db.prepare('UPDATE tickets SET private = 1 WHERE id = ?').run(id);
       if (input.attachmentIds?.length) this.store.ticketFiles.attach(id, null, input.attachmentIds);
       this.activity(id, actor, 'created', null, null);
@@ -859,6 +884,13 @@ export class Tickets {
         sets.push(`handoff_at = ${NOW_SQL}`);
         // The note itself is not copied into the history (it can be long); say what happened instead.
         changes.push({ field: 'handoff', from: row.handoff ? '(earlier note)' : null, to: handoff ? '(updated: see handoff)' : '(cleared)' });
+      }
+    }
+    if (input.progress !== undefined) {
+      const progress = input.progress === null ? null : checkProgress(input.progress);
+      if (progress !== row.progress) {
+        set('progress', progress);
+        changes.push({ field: 'progress', from: row.progress, to: progress });
       }
     }
     if (input.blockedReason !== undefined) {
@@ -2052,6 +2084,8 @@ export class Tickets {
           : null,
         blocked: (blockedBy.get(row.id)?.length ?? 0) > 0 || row.blocked_reason !== '',
         criteria: criteria.get(row.id) ?? { done: 0, total: 0 },
+        progress: ticketProgress(criteria.get(row.id), row.progress),
+        manualProgress: row.progress,
         sort: row.sort,
         createdAt: row.created_at,
         updatedAt: row.updated_at,

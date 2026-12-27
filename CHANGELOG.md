@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Manual progress on tickets (#153): a 0-100 value (or "half", "quarter", "almost") that people set on the ticket page and agents set with `update_ticket` `progress`, shown on board cards and in the API (`progress`, `manualProgress`) with a history entry. When a ticket has acceptance criteria, they decide its progress and the hand-set value is kept aside.
+
 - New personal token from the web app (#151): *your name → New personal token* replaces your token and shows the new one once; the old one stops working at once and your other browsers are signed out, this one stays. Only from a browser session (`POST /api/me/token`), so a leaked token cannot lock its owner out. Org admins replace a locked-out person's token under *Portfolio → Controls → People* (`POST /api/users/:name/token`). Both are in the audit log as `token.rotate` with who did it.
 
 - `orco push-restore --force` (#150) replaces a server that has sign-ups but no tickets or messages (anything with work on it is still refused; the old database is kept and the log says how many participants were replaced). `orco backup` now copies the database as it is, read-only, instead of upgrading its schema under a running server.

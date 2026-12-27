@@ -1148,6 +1148,7 @@ export function createTickets(ctx) {
           ? el('span', { class: `meta-pill${ticket.criteria.done === ticket.criteria.total ? ' met' : ''}`, title: 'Acceptance criteria met', text: `${ticket.criteria.done}/${ticket.criteria.total}` })
           : null,
         ticket.labels.map(labelChip),
+        ticket.progress?.from === 'manual' ? el('span', { class: `meta-pill${ticket.progress.percent === 100 ? ' met' : ''}`, title: 'Progress', text: `${ticket.progress.percent}%` }) : null,
         ticket.estimate !== null ? el('span', { class: 'meta-pill', title: 'Estimate', text: `${ticket.estimate} pt` }) : null,
         ticket.dueDate ? el('span', { class: `meta-pill${ticket.dueDate < today() && !['completed', 'canceled'].includes(ticket.status.category) ? ' overdue' : ''}`, text: shortDate(ticket.dueDate) }) : null,
       ),
@@ -1619,12 +1620,20 @@ export function createTickets(ctx) {
     const field = (label, control) => el('div', { class: 'prop' }, el('span', { class: 'prop-label', text: label }), control);
     const estimate = el('input', { type: 'number', min: '0', max: '100', step: '1', value: ticket.estimate ?? null, placeholder: '–', 'aria-label': 'Estimate' });
     estimate.addEventListener('change', () => void save(ticket, { estimate: estimate.value === '' ? null : Number(estimate.value) }));
+    // Manual progress (#153): criteria decide it when the ticket has any.
+    const progress = select(
+      ticket.manualProgress === null ? '' : String(ticket.manualProgress),
+      [['', 'Not set'], ...[0, 10, 25, 50, 75, 90, 100].map((n) => [String(n), n === 50 ? '50% (halfway)' : `${n}%`])],
+      (v) => void save(ticket, { progress: v === '' ? null : Number(v) }),
+      { 'aria-label': 'Progress' },
+    );
     const due = el('input', { type: 'date', value: ticket.dueDate ?? null, 'aria-label': 'Due date' });
     due.addEventListener('change', () => void save(ticket, { dueDate: due.value || null }));
 
     const optional = [
       ['Estimate', estimate, ticket.estimate !== null],
       ['Due', due, Boolean(ticket.dueDate)],
+      ticket.criteria.total ? null : ['Progress', progress, ticket.manualProgress !== null],
       ['Milestone', select(ticket.milestone?.name ?? '', [['', 'None'], ...plan.milestones.map((m) => [m.name, m.name])], change('milestone', (v) => v || null), { 'aria-label': 'Milestone' }), Boolean(ticket.milestone)],
       ['Cycle', select(ticket.cycle?.number ?? '', [['', 'None'], ...cycles.map((c) => [String(c.number), c.name])], change('cycle', (v) => (v ? Number(v) : null)), { 'aria-label': 'Cycle' }), Boolean(ticket.cycle)],
       ['Labels', labelPicker, ticket.labels.length > 0],
@@ -2161,6 +2170,8 @@ export function createTickets(ctx) {
         if (c.to.removed.length) parts.push(`removed ${c.to.removed.map((x) => `“${x}”`).join(', ')}`);
         return parts.join(', ') || 'edited the criteria';
       }
+      case 'progress':
+        return c.to === null ? 'cleared the progress' : `set progress to ${c.to}%${c.from === null ? '' : ` (was ${c.from}%)`}`;
       case 'blockedReason':
         return c.to ? `marked it blocked: ${c.to}` : 'cleared the outside blocker';
       case 'blockedBy': {

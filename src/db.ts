@@ -1444,6 +1444,9 @@ export const MIGRATIONS = [
     created_at TEXT NOT NULL,
     corrections TEXT NOT NULL DEFAULT '[]'
   );
+  `,  // 67: manual progress on a ticket (#153), for tickets without a checklist.
+  `
+  ALTER TABLE tickets ADD COLUMN progress INTEGER CHECK (progress BETWEEN 0 AND 100);
   `,
 ];
 
