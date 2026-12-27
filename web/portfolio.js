@@ -514,7 +514,7 @@ export function createPortfolio(ctx) {
     const deploy = administered.length || admin ? await Promise.all([api('/freezes'), api('/deploy-windows')]) : null;
     return [
       policyFile?.file ? el('p', { class: 'small muted plan-card', text: `Managed by the policy file ${policyFile.file}${policyFile.locked.length ? `: ${policyFile.locked.join(', ')} can only change there` : ''}.` }) : null,
-      pausesCard(state.pauses, administered, agents), deploy ? deployCard(deploy[0], deploy[1], administered, admin) : null, budgetsCard(state.budgets, administered, agents), scope ? scopeCard(scope) : null, rules ? rulesCard(rules) : null, admin ? updateCard() : null, admin ? peopleCard(setup.proxy ?? (setup.oidc ? { label: setup.oidc.label } : null)) : null, admin ? modelsCard(models) : null, admin ? onyxCard(onyx) : null, admin ? outlineCard(outline) : null, policy ? policyCard(policy, administered) : null, admin ? groupsCard(groups) : null];
+      pausesCard(state.pauses, administered, agents), deploy ? deployCard(deploy[0], deploy[1], administered, admin) : null, budgetsCard(state.budgets, administered, agents), scope ? scopeCard(scope) : null, rules ? rulesCard(rules) : null, admin ? updateCard() : null, admin ? peopleCard(setup.proxy ?? (setup.oidc ? { label: setup.oidc.label } : null)) : null, admin ? integrationsCard() : null, admin ? modelsCard(models) : null, admin ? onyxCard(onyx) : null, admin ? outlineCard(outline) : null, policy ? policyCard(policy, administered) : null, admin ? groupsCard(groups) : null];
   }
 
   /** Freezes and deploy windows (#112): start or end a freeze, and the weekly windows deploys keep to. */
@@ -869,6 +869,78 @@ export function createPortfolio(ctx) {
       result,
       tokenRow(copyRow),
       el('p', { class: 'small muted', text: 'Someone lost access? Whoever runs the server makes them a new sign-in link with orco user link <name>.' }),
+    );
+  }
+
+  /**
+   * Integration tokens (#159, #152) for a company system or chat assistant: people:read looks members
+   * up by sign-in email; act_as lets it act for the member who asked, credited "ana via <name>".
+   */
+  function integrationsCard() {
+    const list = el('ul', { class: 'pf-list' });
+    const out = el('div', { class: 'people-result' });
+    const name = el('input', { placeholder: 'Name, like chat-assistant', 'aria-label': 'Integration name' });
+    const scope = (value, text) => {
+      const box = el('input', { type: 'checkbox', value });
+      return { box, label: el('label', { class: 'small' }, box, ` ${text}`) };
+    };
+    const read = scope('people:read', 'Look up people by email');
+    const act = scope('act_as', 'Act for a member');
+    const load = async () => {
+      try {
+        const { integrations } = await api('/integrations');
+        list.replaceChildren(
+          ...(integrations.length
+            ? integrations.map((i) =>
+                el(
+                  'li',
+                  {},
+                  el('strong', { text: i.name }),
+                  el('span', { class: 'muted small', text: ` ${i.scopes.join(', ')} · last used ${i.lastUsedAt ? new Date(i.lastUsedAt).toLocaleDateString() : 'never'}` }),
+                  el('span', { class: 'spacer' }),
+                  el('button', {
+                    class: 'small danger',
+                    type: 'button',
+                    text: 'Revoke',
+                    onclick: async () => {
+                      if (!confirm(`Revoke ${i.name}? Its token stops working now.`)) return;
+                      try {
+                        await api(`/integrations/${encodeURIComponent(i.name)}`, { method: 'DELETE', body: {} });
+                        void load();
+                      } catch (err) {
+                        notify(err.message);
+                      }
+                    },
+                  }),
+                ),
+              )
+            : [el('li', { class: 'muted small', text: 'No integrations yet.' })]),
+        );
+      } catch (err) {
+        list.replaceChildren(el('li', { class: 'error', text: err.message }));
+      }
+    };
+    const add = async () => {
+      const scopes = [read, act].filter((s) => s.box.checked).map((s) => s.box.value);
+      try {
+        const made = await api('/integrations', { method: 'POST', body: { name: name.value.trim(), scopes } });
+        name.value = '';
+        const copy = el('button', { class: 'small', type: 'button', text: 'Copy token', onclick: (e) => void navigator.clipboard.writeText(made.token).then(() => (e.target.textContent = 'Copied')) });
+        out.replaceChildren(el('p', { class: 'small', text: `Token for ${made.name} (shown once). Put it in the integration's settings.` }), el('div', { class: 'copy-block' }, el('pre', {}, el('code', { text: made.token })), copy));
+        void load();
+      } catch (err) {
+        notify(err.message);
+      }
+    };
+    void load();
+    return el(
+      'section',
+      { class: 'plan-card' },
+      el('h3', { text: 'Integrations' }),
+      el('p', { class: 'small muted', text: 'Tokens for a company system or chat assistant. Acting for a member, it can only do what that member can, on tickets and messages, and history shows "ana via its name".' }),
+      list,
+      el('div', { class: 'pf-row' }, name, read.label, act.label, el('button', { class: 'small', type: 'button', text: 'Make token', onclick: () => void add() })),
+      out,
     );
   }
 

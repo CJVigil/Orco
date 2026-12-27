@@ -203,6 +203,8 @@ export interface TicketActivity {
   body: string | null;
   detail: unknown;
   createdAt: string;
+  /** The integration a member acted through (#152), as "ana via chat-assistant". */
+  via?: string;
 }
 
 export interface TicketLink {
@@ -1934,7 +1936,7 @@ export class Tickets {
     const children = (this.store.db.prepare(`${TICKET_SELECT} WHERE t.parent_id = ? ORDER BY t.number`).all(id) as unknown as TicketRow[]).filter((r) => this.sees(actor, r.id));
     const activity = this.store.db
       .prepare(
-        `SELECT ta.id, p.name AS actor, p.kind AS actor_kind, ta.kind, ta.body, ta.detail, ta.created_at
+        `SELECT ta.id, p.name AS actor, p.kind AS actor_kind, ta.kind, ta.body, ta.detail, ta.created_at, ta.via
          FROM ticket_activity ta LEFT JOIN participants p ON p.id = ta.actor_id
          WHERE ta.ticket_id = ? AND ta.id > ? ORDER BY ta.id`,
       )
@@ -1946,6 +1948,7 @@ export class Tickets {
       body: string | null;
       detail: string | null;
       created_at: string;
+      via: string | null;
     }[];
     const criteriaItems = this.store.db
       .prepare('SELECT id, text, done, required, template FROM ticket_criteria WHERE ticket_id = ? ORDER BY position, id')
@@ -1994,6 +1997,7 @@ export class Tickets {
         body: a.body,
         detail: a.detail === null ? null : this.redactDetail(actor, JSON.parse(a.detail)),
         createdAt: a.created_at,
+        ...(a.via ? { via: a.via } : {}),
       })),
     };
   }
@@ -2184,8 +2188,8 @@ export class Tickets {
 
   private activity(ticketId: number, actor: Participant | null, kind: TicketActivity['kind'], body: string | null, detail: unknown): number {
     const { lastInsertRowid } = this.store.db
-      .prepare('INSERT INTO ticket_activity (ticket_id, actor_id, kind, body, detail) VALUES (?, ?, ?, ?, ?)')
-      .run(ticketId, actor?.id ?? null, kind, body, detail === null ? null : JSON.stringify(detail));
+      .prepare('INSERT INTO ticket_activity (ticket_id, actor_id, kind, body, detail, via) VALUES (?, ?, ?, ?, ?, ?)')
+      .run(ticketId, actor?.id ?? null, kind, body, detail === null ? null : JSON.stringify(detail), actor?.via ?? null);
     return Number(lastInsertRowid);
   }
 

@@ -20,6 +20,7 @@ import { OAUTH_SCOPE, OAuth } from './oauth.js';
 import { oauthRouter } from './oauth-routes.js';
 import { Presence, type PresenceChange } from './presence.js';
 import { acceptUpload, tokenMatches } from './pushrestore.js';
+import { actingForAllows, isIntegrationToken } from './integrations.js';
 import { RateLimiter } from './ratelimit.js';
 import { type Message, OrcoError, type Participant, type Store } from './store.js';
 import { parsePolicy } from './policies.js';
@@ -116,6 +117,20 @@ const STALL_SWEEP_MS = 60_000;
 function resolveCredential(store: Store, oauth?: OAuth, proxyIdentity?: (req: Request) => string | null) {
   return (req: Request): { participant: Participant | null; token: string | undefined; bearer: string | undefined } => {
     const bearer = /^Bearer (\S+)$/.exec(req.headers.authorization ?? '')?.[1];
+    // Integration tokens (#152) work on REST only, acting for the member named in X-Orco-Act-As.
+    if (bearer && isIntegrationToken(bearer)) {
+      const integration = req.originalUrl.startsWith('/api/') ? store.integrations.authenticate(bearer) : null;
+      const who = req.headers['x-orco-act-as'];
+      let participant: Participant | null = null;
+      if (integration && typeof who === 'string' && who.trim()) {
+        try {
+          participant = store.integrations.member(integration, who);
+        } catch {
+          participant = null;
+        }
+      }
+      return { participant, token: bearer, bearer };
+    }
     const token = bearer ?? readCookie(req.headers.cookie, COOKIE);
     // Browser sessions from sign-in links work only as the cookie, and only for the web app's API.
     const session = bearer === undefined && token !== undefined && store.signins.isSession(token);
@@ -153,6 +168,11 @@ function authenticate(store: Store, presence: Presence, oauth?: OAuth, proxyIden
     }
     req.participant = participant;
     req.viaCookie = bearer === undefined;
+    // Acting for a member (#152): ticket and message work only, never consent, approvals, the audit log or admin.
+    if (participant.via && !actingForAllows(req.method, req.baseUrl + req.path)) {
+      res.status(403).json({ error: `The ${participant.via} integration acting for ${participant.name} cannot do that; it may read and work on tickets and messages` });
+      return;
+    }
     if (req.viaCookie && token && store.signins.isSession(token)) req.webSession = token;
     // An agent's REST writes are held to the same level as its MCP tools (#131).
     if (participant.kind === 'agent' && req.baseUrl === '/api') {
@@ -483,6 +503,16 @@ export function createApp(store: Store, options: AppOptions = {}) {
 
   app.get('/healthz', (_req, res) => {
     res.json({ ok: true, version: VERSION, uptimeSeconds: Math.round(process.uptime()) });
+  });
+
+  // Integrations (#159): look a member up by the email they sign in with. Its own token, its own scope.
+  app.get('/api/integration/people', (req, res) => {
+    const bearer = /^Bearer (\S+)$/.exec(req.headers.authorization ?? '')?.[1];
+    const integration = bearer && isIntegrationToken(bearer) ? store.integrations.authenticate(bearer) : null;
+    if (!integration) throw new OrcoError('forbidden', 'Use an integration token (an org admin makes one under Portfolio, Controls, Integrations)');
+    const email = typeof req.query.email === 'string' ? req.query.email : '';
+    if (!email) throw new OrcoError('invalid', 'Give the email: /api/integration/people?email=ana@example.com');
+    res.json(store.integrations.personByEmail(integration, email));
   });
 
   // Restore over HTTPS (#149): 404 unless ORCO_RESTORE_TOKEN is set; only into a server with nobody on it.
@@ -961,6 +991,18 @@ export function createApp(store: Store, options: AppOptions = {}) {
     const agent = store.participantByName(String(req.params.name));
     if (me.kind !== 'user' || me.scope || !agent || agent.kind !== 'agent' || agent.ownerId !== me.id) throw new OrcoError('not_found', 'You have no agent by that name');
     res.json({ name: agent.name, token: store.rotateToken(agent.name) });
+  });
+  // Integration tokens (#159, #152): org admins make, list and revoke them; the token is shown once.
+  api.get('/integrations', (req, res) => {
+    res.json({ integrations: store.integrations.list(req.participant!) });
+  });
+  api.post('/integrations', (req, res) => {
+    const made = store.integrations.create(req.participant!, String(req.body?.name ?? ''), req.body?.scopes);
+    res.status(201).json({ ...made.integration, token: made.token });
+  });
+  api.delete('/integrations/:name', (req, res) => {
+    store.integrations.revoke(req.participant!, String(req.params.name));
+    res.status(204).end();
   });
   // A new personal token from the web app (#151). Only from a browser session: a request carrying a
   // token cannot replace it, so a leaked token cannot lock its owner out.

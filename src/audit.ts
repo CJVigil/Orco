@@ -65,7 +65,8 @@ export class Audit {
         action,
         entry.projectId ?? null,
         entry.subject ?? null,
-        entry.detail === undefined ? null : JSON.stringify(entry.detail),
+        // An integration acting for a person (#152) is named beside them.
+        actor?.via ? JSON.stringify({ ...(entry.detail && typeof entry.detail === 'object' ? entry.detail : entry.detail === undefined ? {} : { value: entry.detail }), via: actor.via }) : entry.detail === undefined ? null : JSON.stringify(entry.detail),
       );
   }
 

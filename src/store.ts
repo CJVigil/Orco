@@ -6,6 +6,7 @@ import { TitleRulesStore } from './titles.js';
 import { OrgNotes } from './orgnotes.js';
 import { Outline } from './outline.js';
 import { Journal } from './journal.js';
+import { Integrations } from './integrations.js';
 import { ToolLevels, type ToolAccess } from './tooltable.js';
 import { Guests } from './guests.js';
 import { Incidents } from './incidents.js';
@@ -66,6 +67,8 @@ export interface Participant {
   ownerId: number | null;
   /** Set when an agent signed in with a task token: it sees only that task's project (and server rooms). */
   scope?: { taskId: number; projectId: number | null };
+  /** Set when an integration acts for this person (#152): its name, shown as "ana via <name>". */
+  via?: string;
 }
 
 /** Text an agent relayed from outside Orco (a web page, an email, an issue), kept apart from its own words. */
@@ -311,6 +314,7 @@ export class Store {
   readonly onyx: Onyx;
   readonly outline: Outline;
   readonly journal: Journal;
+  readonly integrations: Integrations;
   readonly roomStatus: RoomStatuses;
   readonly safety: Safety;
   readonly attention: Attention;
@@ -375,6 +379,7 @@ export class Store {
     this.onyx = new Onyx(this, undefined, () => this.now());
     this.outline = new Outline(this);
     this.journal = new Journal(this);
+    this.integrations = new Integrations(this);
     this.roomStatus = new RoomStatuses(this);
     this.safety = new Safety(this);
     this.attention = new Attention(this);

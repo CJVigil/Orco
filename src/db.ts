@@ -1447,6 +1447,19 @@ export const MIGRATIONS = [
   `,  // 67: manual progress on a ticket (#153), for tickets without a checklist.
   `
   ALTER TABLE tickets ADD COLUMN progress INTEGER CHECK (progress BETWEEN 0 AND 100);
+  `,  // 68: integration tokens (#159, #152), and the channel an integration acted through.
+  `
+  CREATE TABLE integrations (
+    id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL,
+    token_hash TEXT NOT NULL UNIQUE,
+    scopes TEXT NOT NULL,
+    created_by INTEGER REFERENCES participants(id),
+    created_at TEXT NOT NULL,
+    last_used_at TEXT,
+    revoked_at TEXT
+  );
+  ALTER TABLE ticket_activity ADD COLUMN via TEXT;
   `,
 ];
 

@@ -2190,7 +2190,7 @@ export function createTickets(ctx) {
     const peopleOnly = peopleOnlyOn();
     const entries = peopleOnly ? ticket.activity.filter((a) => a.kind === 'comment' && a.actorKind === 'user') : ticket.activity;
     const items = entries.map((a) => {
-      const who = a.actor ?? 'Orco';
+      const who = a.actor ? `${a.actor}${a.via ? ` via ${a.via}` : ''}` : 'Orco';
       if (a.kind === 'comment') {
         const person = a.actorKind === 'user';
         return el(

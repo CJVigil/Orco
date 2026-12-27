@@ -21,6 +21,7 @@ import { connect, DEFAULT_CONFIG, DEFAULT_TOKEN_DIR } from './connect.js';
 import { CLIENT_COMMANDS, CLIENT_USAGE, readStdin, runClient } from './client.js';
 import { checkTimeZone, parseCron } from './cron.js';
 import { applyPending, checkBackup, pushRestore } from './pushrestore.js';
+import { INTEGRATION_SCOPES } from './integrations.js';
 import { migrate as migrateData, nativeBackup } from './storage/migrate.js';
 import { openStorage } from './storage/open.js';
 import { describeTarget, parseTarget, targetFromEnv } from './storage/target.js';
@@ -43,6 +44,8 @@ Server commands (run where the database lives):
   user signout <name>        Sign a person out of every browser (a lost laptop); token rotate also does this
   agent add <owner> <name>   Create an agent owned by a user and print its token
   token rotate <name>        Replace a user's or agent's token and print the new one
+  integration add <name> --scopes people:read,act_as | list | revoke <name>
+                             Tokens for a company system or chat assistant (see docs/integrations.md)
   agent policy <agent> <p>   Who may give the agent tasks: open, ask (default) or owner_only
   agent trust <agent> <user> Let a user's tasks reach the agent without asking (untrust to undo)
   audit export [--since N]   Print the audit log as JSON lines
@@ -224,6 +227,7 @@ export function main(): void {
       restart: { type: 'string' },
       url: { type: 'string' },
       token: { type: 'string' },
+      scopes: { type: 'string' },
       repo: { type: 'string' },
       qr: { type: 'boolean' },
       help: { type: 'boolean', short: 'h' },
@@ -644,6 +648,24 @@ export function main(): void {
       if (!owner || !name) throw new OrcoError('invalid', 'Usage: orco agent add <owner> <name>');
       const { token } = store.createAgent(owner, name);
       console.log(`Created agent ${name} owned by ${owner}. Token (shown once):\n${token}`);
+      return;
+    }
+    case 'integration add': {
+      const [name] = args;
+      if (!name || !values.scopes) throw new OrcoError('invalid', `Usage: orco integration add <name> --scopes ${INTEGRATION_SCOPES.join(',')}`);
+      const made = store.integrations.create(null, name, values.scopes);
+      console.log(`Integration ${made.integration.name} (${made.integration.scopes.join(', ')}). Token (shown once):\n${made.token}`);
+      return;
+    }
+    case 'integration list': {
+      for (const i of store.integrations.list(null)) console.log(`${i.name}\t${i.scopes.join(',')}\tlast used ${i.lastUsedAt ?? 'never'}`);
+      return;
+    }
+    case 'integration revoke': {
+      const [name] = args;
+      if (!name) throw new OrcoError('invalid', 'Usage: orco integration revoke <name>');
+      store.integrations.revoke(null, name);
+      console.log(`Revoked ${name}; its token stops working now.`);
       return;
     }
     case 'token rotate': {
