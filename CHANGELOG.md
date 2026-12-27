@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Quick notes (#161): a small question and its answer logged in one call (`quick_note`, `POST /api/projects/:project/quick-notes`), done when saved, never on the board or in open counts. Search finds them, the day report lists them under "Also answered", and `quick_note_to_ticket` turns one into a normal ticket that keeps its text.
+
 - Waiting on someone outside Orco (#162): `waiting_on` also takes a party that is not an Orco account, like "vendor" or "IT" (`waitingOutside` on the ticket); it shows on the card and pings nobody. The In Review column groups tickets by who they wait on (you, other people, outside parties, nobody named) with a count and the oldest age, and `update_ticket` reminds an agent that moves a ticket to In Review with nobody named to say who does the last check.
 
 - Integration tokens (#159, #152), made by org admins (*Portfolio → Controls → Integrations*, `orco integration add`): `people:read` looks a member up by the email they sign in with (`GET /api/integration/people?email=`); `act_as` makes REST changes as the member who asked (`X-Orco-Act-As`), with their permissions, shown as "ben via chat-assistant" in ticket history and the audit log. Acting for someone never reaches consent, approvals, modes, tokens, the audit log or admin routes. See docs/integrations.md.

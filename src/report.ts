@@ -32,6 +32,8 @@ export interface Report {
   waiting: (ReportTicket & { on: string; ask: string; since: string })[];
   newRequests: ReportTicket[];
   timeline: { at: string; text: string; ref: string }[];
+  /** Quick notes in the window (#161): small questions answered without a ticket. */
+  alsoAnswered: { question: string; answer: string; by: string; at: string }[];
   openByFolder: { folder: string; open: number }[];
 }
 
@@ -135,6 +137,11 @@ export function dayReport(store: Store, actor: Participant, input: { project: st
     waiting: waiting.map((t) => ({ ...row(t), on: t.waitingOn!.person, ask: t.waitingOn!.ask, since: t.waitingOn!.since })),
     newRequests: newRequests.map(row),
     timeline: timeline.slice(0, 60),
+    alsoAnswered: store.quickNotes
+      .list(actor, input.project, { from: fromIso, to: toIso, limit: 200 })
+      .filter((n) => !person || n.by === person.name || store.participantByName(n.by)?.ownerId === person.id)
+      .reverse()
+      .map((n) => ({ question: n.question, answer: n.answer, by: n.by, at: n.at })),
     openByFolder: [...folders.entries()].map(([folder, open]) => ({ folder, open })).sort((a, b) => b.open - a.open),
   };
 }
@@ -163,6 +170,9 @@ export function reportMarkdown(r: Report): string {
     '',
     '**Timeline**',
     ...list(r.timeline.map((e) => `- ${day(e.at)} ${e.text}`)),
+    ...(r.alsoAnswered.length
+      ? ['', `**Also answered** (${r.alsoAnswered.length} small question${r.alsoAnswered.length === 1 ? '' : 's'}, no ticket)`, ...r.alsoAnswered.map((n) => `- ${n.question} → ${n.answer} (${n.by})`)]
+      : []),
   ].join('\n');
 }
 

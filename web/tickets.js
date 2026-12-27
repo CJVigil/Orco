@@ -3013,6 +3013,7 @@ export function createTickets(ctx) {
         'div',
         { class: 'report-grid' },
         el('section', {}, el('h3', { text: 'Timeline' }), list(r.timeline, (e) => [el('span', { class: 'muted', text: `${time(e.at)} ` }), e.text])),
+        r.alsoAnswered?.length ? el('section', {}, el('h3', { text: `Also answered (${r.alsoAnswered.length})` }), list(r.alsoAnswered, (n) => [n.question, el('span', { class: 'muted', text: ` → ${n.answer} (${n.by})` })])) : null,
         el('section', {}, el('h3', { text: 'Open work by folder' }), r.openByFolder.length ? bars : el('p', { class: 'small muted', text: 'Nothing open.' })),
         el('section', {}, el('h3', { text: 'Going live next' }), list(r.goingLive, (g) => [el('strong', { text: g.title }), ` · ${g.approval}`])),
         el('section', {}, el('h3', { text: 'Waiting on whom' }), list(r.waiting, (w) => [el('strong', { text: w.on }), `: ${w.ask} `, el('span', { class: 'muted', text: `(${w.title})` })])),

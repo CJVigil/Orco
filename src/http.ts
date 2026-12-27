@@ -1616,6 +1616,18 @@ export function createApp(store: Store, options: AppOptions = {}) {
     const extra = { ...(notes.length ? { orgNotes: notes } : {}), ...(journal.length ? { journal } : {}) };
     res.json(Object.keys(extra).length ? { ...ticket, ...extra } : ticket);
   });
+  // Quick notes (#161).
+  api.get('/projects/:project/quick-notes', (req, res) => {
+    res.json({ quickNotes: store.quickNotes.list(req.participant!, String(req.params.project), { from: typeof req.query.from === 'string' ? req.query.from : undefined, to: typeof req.query.to === 'string' ? req.query.to : undefined }) });
+  });
+  api.post('/projects/:project/quick-notes', (req, res) => {
+    res.status(201).json(store.quickNotes.add(req.participant!, String(req.params.project), { question: req.body?.question, answer: req.body?.answer }));
+  });
+  api.post('/quick-notes/:id/ticket', (req, res) => {
+    const id = optionalInt(req.params.id);
+    if (id === undefined) throw new OrcoError('invalid', 'Expected a quick note id');
+    res.status(201).json(store.quickNotes.toTicket(req.participant!, id));
+  });
   // Agent journal and papercuts (#146).
   api.get('/journal', (req, res) => {
     const q = (k: string) => (typeof req.query[k] === 'string' ? String(req.query[k]) : undefined);

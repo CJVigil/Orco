@@ -7,6 +7,7 @@ import { OrgNotes } from './orgnotes.js';
 import { Outline } from './outline.js';
 import { Journal } from './journal.js';
 import { Integrations } from './integrations.js';
+import { QuickNotes } from './quicknotes.js';
 import { ToolLevels, type ToolAccess } from './tooltable.js';
 import { Guests } from './guests.js';
 import { Incidents } from './incidents.js';
@@ -315,6 +316,7 @@ export class Store {
   readonly outline: Outline;
   readonly journal: Journal;
   readonly integrations: Integrations;
+  readonly quickNotes: QuickNotes;
   readonly roomStatus: RoomStatuses;
   readonly safety: Safety;
   readonly attention: Attention;
@@ -380,6 +382,7 @@ export class Store {
     this.outline = new Outline(this);
     this.journal = new Journal(this);
     this.integrations = new Integrations(this);
+    this.quickNotes = new QuickNotes(this);
     this.roomStatus = new RoomStatuses(this);
     this.safety = new Safety(this);
     this.attention = new Attention(this);

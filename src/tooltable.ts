@@ -67,6 +67,7 @@ export const TOOLS: Record<string, Area> = {
   outline_search: 'read',
   outline_read: 'read',
   journal_search: 'read',
+  quick_notes: 'read',
   journal_digest: 'read',
   papercuts_search: 'read',
   // Its own things.
@@ -116,6 +117,8 @@ export const TOOLS: Record<string, Area> = {
   open_incident: 'tickets',
   write_project_file: 'tickets',
   save_note: 'tickets',
+  quick_note: 'tickets',
+  quick_note_to_ticket: 'tickets',
   // Shared resources and other agents.
   acquire_lock: 'locks',
   renew_lock: 'locks',
@@ -244,6 +247,7 @@ export function restArea(method: string, path: string): Area | 'all' {
     [/^\/(messages|attachments|questions|approvals|reviews|artifacts|room-status|org-notes)(\/|$)/, 'post'],
     [/^\/outline\/publish$/, 'post'],
     [/^\/journal$/, 'self'],
+    [/^\/(projects\/[^/]+\/quick-notes|quick-notes\/\d+\/ticket)$/, 'tickets'],
     [/^\/papercuts(\/|$)/, 'post'],
     [/^\/outline\/(search|read|preview|collections)$/, 'read'],
     [/^\/rooms\/[^/]+(\/[^/]+)?\/status$/, 'post'],

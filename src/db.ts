@@ -1463,6 +1463,24 @@ export const MIGRATIONS = [
   `,  // 69: tickets that wait on someone outside Orco (#162): a vendor, IT. Pings nobody.
   `
   ALTER TABLE tickets ADD COLUMN waiting_outside TEXT;
+  `,  // 70: quick notes (#161): a small question and its answer, done when saved, searchable (kind 7).
+  `
+  CREATE TABLE quick_notes (
+    id INTEGER PRIMARY KEY,
+    project_id INTEGER NOT NULL REFERENCES projects(id),
+    author_id INTEGER NOT NULL REFERENCES participants(id),
+    question TEXT NOT NULL,
+    answer TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    ticket_id INTEGER REFERENCES tickets(id)
+  );
+  CREATE INDEX quick_notes_project ON quick_notes (project_id, created_at);
+  CREATE TRIGGER search_quick_ai AFTER INSERT ON quick_notes BEGIN
+    INSERT INTO search_fts (rowid, body, kind, key) VALUES (NEW.id * 8 + 7, NEW.question || ' ' || NEW.answer, 'quick', NEW.id);
+  END;
+  CREATE TRIGGER search_quick_ad AFTER DELETE ON quick_notes BEGIN
+    DELETE FROM search_fts WHERE rowid = OLD.id * 8 + 7;
+  END;
   `,
 ];
 

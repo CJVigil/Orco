@@ -866,6 +866,37 @@ export function buildMcpServer(store: Store, presence: Presence, me: Participant
     );
   }
 
+  // Quick notes (#161): a small question answered, without a ticket.
+  server.registerTool(
+    'quick_note',
+    {
+      annotations: annotate('quick_note'),
+      description:
+        'Log a small question and its answer ("would this fit?" / "yes, 2 cm to spare") without opening a ticket. It is done when saved: it never shows on the board ' +
+        'or in open counts, but search finds it and the day report lists it under Also answered. If it grows into real work, quick_note_to_ticket turns it into a ticket.',
+      inputSchema: z.object({ project: z.string(), question: z.string().max(1000).describe('What was asked, one line'), answer: z.string().max(1000).describe('The answer, one line') }),
+    },
+    async ({ project, question, answer }) => run(() => store.quickNotes.add(me, project, { question, answer })),
+  );
+  server.registerTool(
+    'quick_notes',
+    {
+      annotations: annotate('quick_notes'),
+      description: 'A project\'s quick notes, newest first (small questions answered without a ticket).',
+      inputSchema: z.object({ project: z.string(), limit: z.number().int().min(1).max(200).optional() }),
+    },
+    async ({ project, limit }) => run(() => ({ note: UNTRUSTED_NOTE, quick_notes: store.quickNotes.list(me, project, { limit }) })),
+  );
+  server.registerTool(
+    'quick_note_to_ticket',
+    {
+      annotations: annotate('quick_note_to_ticket'),
+      description: 'Turn a quick note that grew into a normal ticket; the question becomes its title and both lines its description.',
+      inputSchema: z.object({ id: z.number().int() }),
+    },
+    async ({ id }) => run(() => store.quickNotes.toTicket(me, id)),
+  );
+
   // The agent journal and papercuts (#146): read when relevant, never loaded into context.
   server.registerTool(
     'journal',

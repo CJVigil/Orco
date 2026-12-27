@@ -1,7 +1,7 @@
 import { OrcoError } from './errors.js';
 import type { Participant, Store } from './store.js';
 
-export const SEARCH_KINDS = ['message', 'ticket', 'note', 'task', 'file'] as const;
+export const SEARCH_KINDS = ['message', 'ticket', 'note', 'task', 'file', 'quick'] as const;
 export type SearchKind = (typeof SEARCH_KINDS)[number];
 
 export interface SearchHit {
@@ -140,6 +140,22 @@ function loadHits(
       .all(...m.params, ...v.params, limit) as unknown as { id: number; title: string; body: string; updated_at: string; project: string; updated_by: string }[];
     for (const row of rows) {
       hits.push({ kind: 'note', ref: String(row.id), title: row.title, snippet: snippet(row.body, terms), room: null, project: row.project, threadId: null, by: row.updated_by, at: row.updated_at });
+    }
+  }
+
+  // Quick notes (#161): a small question and its answer.
+  if (kinds.has('quick')) {
+    const m = match(['q.question', 'q.answer'], 'quick', 'q.id');
+    const v = scope('q.project_id', false);
+    const rows = store.db
+      .prepare(
+        `SELECT q.id, q.question, q.answer, q.created_at, p.name AS project, a.name AS author
+         FROM quick_notes q JOIN projects p ON p.id = q.project_id JOIN participants a ON a.id = q.author_id
+         WHERE ${m.sql} AND ${v.sql} ORDER BY q.id DESC LIMIT ?`,
+      )
+      .all(...m.params, ...v.params, limit) as unknown as { id: number; question: string; answer: string; created_at: string; project: string; author: string }[];
+    for (const row of rows) {
+      hits.push({ kind: 'quick', ref: String(row.id), title: row.question, snippet: snippet(row.answer, terms), room: null, project: row.project, threadId: null, by: row.author, at: row.created_at });
     }
   }
 
@@ -325,6 +341,8 @@ function bodyOf(store: Store, hit: SearchHit): string {
     }
     case 'note':
       return get('SELECT body FROM notes WHERE id = ?', Number(hit.ref));
+    case 'quick':
+      return get("SELECT question || ' ' || answer AS body FROM quick_notes WHERE id = ?", Number(hit.ref));
     case 'task':
       return get("SELECT request || ' ' || coalesce(note, '') AS body FROM tasks WHERE id = ?", Number(hit.ref));
     case 'file':
