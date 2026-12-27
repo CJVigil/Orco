@@ -186,6 +186,8 @@ export interface TicketSummary {
    * get (besides Not yet and a one-line reply).
    */
   waitingOn: { person: string; ask: string; since: string; snoozedUntil: string | null; options: string[] } | null;
+  /** Someone outside Orco it waits on (#162), like "vendor": shown on the board, pings nobody. */
+  waitingOutside: { party: string; ask: string; since: string } | null;
   /** When it last moved to another status (or was filed). */
   statusChangedAt: string;
   sort: number;
@@ -418,6 +420,7 @@ interface TicketRow {
   closed_reason: 'duplicate' | 'superseded' | null;
   next_step: string | null;
   next_step_for: string | null;
+  waiting_outside: string | null;
   waiting_on_id: number | null;
   waiting_on: string | null;
   waiting_ask: string | null;
@@ -445,7 +448,7 @@ const TICKET_SELECT = `
          ap.state AS task_approval_state,
          (SELECT q.id FROM questions q WHERE q.task_id = t.task_id AND q.state = 'open') AS task_open_question,
          t.handoff, hb.name AS handoff_by, t.handoff_at, t.blocked_reason, t.progress, t.closed_reason, t.closed_for,
-         t.next_step, nsf.name AS next_step_for, t.waiting_on AS waiting_on_id, wo.name AS waiting_on, t.waiting_ask, t.waiting_since, t.waiting_snoozed_until, t.waiting_options, t.status_changed_at,
+         t.next_step, nsf.name AS next_step_for, t.waiting_outside, t.waiting_on AS waiting_on_id, wo.name AS waiting_on, t.waiting_ask, t.waiting_since, t.waiting_snoozed_until, t.waiting_options, t.status_changed_at,
          t.folder_id, f.name AS folder, f.emoji AS folder_emoji,
          t.sort, t.created_at, t.updated_at, t.started_at, t.completed_at, t.private, t.creator_id
   FROM tickets t
@@ -588,8 +591,9 @@ export class Tickets {
     if (input.nextStep !== undefined) oneLine(input.nextStep, 'The next step');
     if (input.waitingOn) {
       const person = this.store.participantByName(input.waitingOn.replace(/^@/, ''));
-      if (!person || person.kind !== 'user' || !this.store.canSee(person, proj.id)) throw new OrcoError('invalid', `waiting_on is a person who can see ${proj.name}`);
-      if (!oneLine(input.waitingAsk ?? '', 'The ask')) throw new OrcoError('invalid', 'Say in one line what you need from them (waiting_ask)');
+      // A name that is nobody here is an outside party (#162), like "vendor"; it pings no one.
+      if (person && (person.kind !== 'user' || !this.store.canSee(person, proj.id))) throw new OrcoError('invalid', `waiting_on is a person who can see ${proj.name}, or someone outside Orco like "vendor"`);
+      if (person && !oneLine(input.waitingAsk ?? '', 'The ask')) throw new OrcoError('invalid', 'Say in one line what you need from them (waiting_ask)');
       if (input.waitingOptions) checkWaitingOptions(input.waitingOptions);
     }
     const title = this.title(input.title);
@@ -924,6 +928,14 @@ export class Tickets {
     const describe = (person: string, ask: string, stored: string | null) =>
       `${person}: ${ask}${stored ? ` (replies: ${waitingChoices(ask, stored).join(' / ')})` : ''}`;
     if (input.waitingOn !== undefined && (input.waitingOn === null || input.waitingOn.trim() === '')) {
+      if (row.waiting_outside) {
+        set('waiting_outside', null);
+        if (!row.waiting_on) {
+          set('waiting_ask', null);
+          set('waiting_since', null);
+        }
+        changes.push({ field: 'waitingOn', from: row.waiting_outside, to: null });
+      }
       if (row.waiting_on) {
         set('waiting_on', null);
         set('waiting_ask', null);
@@ -932,16 +944,30 @@ export class Tickets {
         set('waiting_options', null);
         changes.push({ field: 'waitingOn', from: row.waiting_on, to: null });
       }
+    } else if (input.waitingOn !== undefined && !this.store.participantByName(input.waitingOn.trim().replace(/^@/, ''))) {
+      // Someone outside Orco (#162): a vendor, another department. Nobody is pinged or asked.
+      const party = oneLine(input.waitingOn.replace(/^@/, ''), 'waiting_on').slice(0, 60);
+      const ask = input.waitingAsk !== undefined ? oneLine(input.waitingAsk, 'The ask') : row.waiting_outside === party ? (row.waiting_ask ?? '') : '';
+      if (party !== row.waiting_outside || ask !== (row.waiting_ask ?? '')) {
+        set('waiting_outside', party);
+        set('waiting_on', null);
+        set('waiting_ask', ask || null);
+        set('waiting_options', null);
+        set('waiting_snoozed_until', null);
+        if (party !== row.waiting_outside) set('waiting_since', new Date(this.store.now()).toISOString());
+        changes.push({ field: 'waitingOn', from: row.waiting_on ?? row.waiting_outside, to: `${party} (outside Orco)${ask ? `: ${ask}` : ''}` });
+      }
     } else if (input.waitingOn !== undefined) {
       const person = this.store.participantByName(input.waitingOn.trim().replace(/^@/, ''));
       if (!person || person.kind !== 'user' || this.store.isSystem(person) || !this.store.canSee(person, row.project_id)) {
-        throw new OrcoError('invalid', `waiting_on is a person who can see ${row.project}`);
+        throw new OrcoError('invalid', `waiting_on is a person who can see ${row.project}, or someone outside Orco like "vendor"`);
       }
       const ask = oneLine(input.waitingAsk ?? row.waiting_ask ?? '', 'The ask');
       if (!ask) throw new OrcoError('invalid', 'Say in one line what you need from them (waiting_ask)');
       const fresh = person.name !== row.waiting_on || ask !== row.waiting_ask;
       const nextOptions = options !== undefined ? options : fresh ? null : row.waiting_options;
-      if (fresh || nextOptions !== row.waiting_options) {
+      if (fresh || nextOptions !== row.waiting_options || row.waiting_outside) {
+        set('waiting_outside', null);
         set('waiting_on', person.id);
         set('waiting_ask', ask);
         set('waiting_options', nextOptions);
@@ -2086,6 +2112,7 @@ export class Tickets {
               options: waitingChoices(row.waiting_ask ?? '', row.waiting_options),
             }
           : null,
+        waitingOutside: row.waiting_outside ? { party: row.waiting_outside, ask: row.waiting_ask ?? '', since: row.waiting_since ?? row.updated_at } : null,
         blocked: (blockedBy.get(row.id)?.length ?? 0) > 0 || row.blocked_reason !== '',
         criteria: criteria.get(row.id) ?? { done: 0, total: 0 },
         progress: ticketProgress(criteria.get(row.id), row.progress),

@@ -7017,3 +7017,8 @@ select {
   margin: 0 0.35rem 0 0.15rem;
   color: var(--muted);
 }
+
+/* In Review grouped by who it waits on (#162). */
+.review-group { display: flex; align-items: baseline; gap: 4px; padding: 6px 4px 2px; font-size: 12px; font-weight: 600; color: var(--muted, #6b7280); }
+.review-group.mine .review-who { color: var(--accent, #4f46e5); }
+.review-group + .ticket-card, .review-group + * { margin-top: 2px; }

@@ -1460,6 +1460,9 @@ export const MIGRATIONS = [
     revoked_at TEXT
   );
   ALTER TABLE ticket_activity ADD COLUMN via TEXT;
+  `,  // 69: tickets that wait on someone outside Orco (#162): a vendor, IT. Pings nobody.
+  `
+  ALTER TABLE tickets ADD COLUMN waiting_outside TEXT;
   `,
 ];
 

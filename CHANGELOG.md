@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Waiting on someone outside Orco (#162): `waiting_on` also takes a party that is not an Orco account, like "vendor" or "IT" (`waitingOutside` on the ticket); it shows on the card and pings nobody. The In Review column groups tickets by who they wait on (you, other people, outside parties, nobody named) with a count and the oldest age, and `update_ticket` reminds an agent that moves a ticket to In Review with nobody named to say who does the last check.
+
 - Integration tokens (#159, #152), made by org admins (*Portfolio → Controls → Integrations*, `orco integration add`): `people:read` looks a member up by the email they sign in with (`GET /api/integration/people?email=`); `act_as` makes REST changes as the member who asked (`X-Orco-Act-As`), with their permissions, shown as "ben via chat-assistant" in ticket history and the audit log. Acting for someone never reaches consent, approvals, modes, tokens, the audit log or admin routes. See docs/integrations.md.
 
 - Manual progress on tickets (#153): a 0-100 value (or "half", "quarter", "almost") that people set on the ticket page and agents set with `update_ticket` `progress`, shown on board cards and in the API (`progress`, `manualProgress`) with a history entry. When a ticket has acceptance criteria, they decide its progress and the hand-set value is kept aside.

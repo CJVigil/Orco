@@ -161,6 +161,7 @@ export function createTickets(ctx) {
       return { kind: 'blocked', icon: 'lock', text: ticket.blockedBy.length && ticket.blockedReason ? `${by}; ${ticket.blockedReason}` : by };
     }
     if (waiting) return { kind: 'waiting', icon: 'clock', text: `Waiting on ${waiting.person}` };
+    if (ticket.waitingOutside) return { kind: 'waiting', icon: 'clock', text: `Waiting on ${ticket.waitingOutside.party} (outside Orco)` };
     if (ticket.task && ['accepted', 'needs_input'].includes(ticket.task.state)) return { kind: 'working', icon: 'bot', text: ticket.task.state === 'needs_input' ? 'Agent asked a question' : 'Working' };
     const days = Math.floor((Date.now() - Date.parse(ticket.statusChangedAt ?? ticket.updatedAt)) / 86_400_000);
     if (ticket.status.category !== 'backlog' && days >= STALE_DAYS) return { kind: 'stale', icon: 'clock', text: `Stale: ${ticket.status.name} for ${days} days` };
@@ -1156,6 +1157,34 @@ export function createTickets(ctx) {
     return node;
   }
 
+  /*
+   * In Review grouped by who it waits on (#162): you first, then other people, then people outside
+   * Orco, then nobody named; each with a count and the age of its oldest ticket.
+   */
+  const isReview = (status) => status.category === 'started' && /review/i.test(status.name);
+  function reviewGroups(tickets) {
+    if (!tickets.length) return [];
+    const mine = me()?.name;
+    const groups = new Map();
+    const add = (key, order, label, ticket, since) => {
+      if (!groups.has(key)) groups.set(key, { order, label, tickets: [], oldest: since });
+      const g = groups.get(key);
+      g.tickets.push(ticket);
+      if (since < g.oldest) g.oldest = since;
+    };
+    for (const x of tickets) {
+      if (x.waitingOn) add(`p:${x.waitingOn.person}`, x.waitingOn.person === mine ? 0 : 1, x.waitingOn.person === mine ? 'You' : x.waitingOn.person, x, x.waitingOn.since);
+      else if (x.waitingOutside) add(`o:${x.waitingOutside.party}`, 2, `${x.waitingOutside.party} (outside Orco)`, x, x.waitingOutside.since);
+      else add('none', 3, 'Nobody named', x, x.statusChangedAt ?? x.updatedAt);
+    }
+    return [...groups.values()]
+      .sort((a, b) => a.order - b.order || a.label.localeCompare(b.label))
+      .flatMap((g) => [
+        el('div', { class: `review-group${g.order === 0 ? ' mine' : ''}` }, el('span', { class: 'review-who', text: g.label }), el('span', { class: 'muted small', text: ` ${g.tickets.length} · oldest ${ago(g.oldest)}` })),
+        ...g.tickets.map(card),
+      ]);
+  }
+
   function renderBoard() {
     if (t.focus === undefined) t.focus = focusOn();
     const columns = t.plan.statuses.filter((s) => s.category !== 'canceled');
@@ -1169,7 +1198,7 @@ export function createTickets(ctx) {
       { class: 'board' },
       columns.map((status) => {
         const tickets = byStatus.get(status.id);
-        const list = el('div', { class: 'column-cards', 'data-status': status.name }, tickets.map(card));
+        const list = el('div', { class: 'column-cards', 'data-status': status.name }, isReview(status) ? reviewGroups(tickets) : tickets.map(card));
         dropZone(list, status, null);
         return el(
           'section',

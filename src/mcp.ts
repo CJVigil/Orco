@@ -281,6 +281,7 @@ function formatTicketSummary(t: TicketSummary) {
           },
         }
       : {}),
+    ...(t.waitingOutside ? { waiting_on_outside: { party: t.waitingOutside.party, ...(t.waitingOutside.ask ? { ask: t.waitingOutside.ask } : {}), since: t.waitingOutside.since, note: 'Someone outside Orco: nobody is pinged' } } : {}),
   };
 }
 
@@ -393,7 +394,7 @@ const ticketFields = {
     .string()
     .nullable()
     .optional()
-    .describe('A person this ticket waits on, with waiting_ask: it reaches their Needs you list and they answer in one tap (comments never ping). null or "" clears it'),
+    .describe('A person this ticket waits on, with waiting_ask: it reaches their Needs you list and they answer in one tap (comments never ping). Or someone outside Orco ("vendor", "IT", "shop floor"): shown on the board, pings nobody. null or "" clears it'),
   waiting_ask: z
     .string()
     .max(MAX_LINE)
@@ -1625,9 +1626,16 @@ export function buildMcpServer(store: Store, presence: Presence, me: Participant
     async ({ ticket, project, full, ...args }) =>
       run(() => {
         const ref = project ? store.tickets.move(me, ticket, project).ticket.ref : ticket;
-        const written = formatWritten(store.tickets.update(me, ref, ticketInput(args)), full);
+        const result = store.tickets.update(me, ref, ticketInput(args));
+        const written = formatWritten(result, full);
         const note = writingNote(args.description) ?? writingNote(args.handoff);
-        return note ? { ...written, writing_note: note } : written;
+        // In Review with nobody named for the last check (#162): say who, or it sits there.
+        const t = result.ticket;
+        const reviewNote =
+          args.status && /review/i.test(t.status.name) && !t.waitingOn && !t.waitingOutside
+            ? 'Nobody is named for the last check: set waiting_on to the person who does it, or to someone outside Orco like "vendor" or "IT", so the board shows who it waits on.'
+            : null;
+        return { ...written, ...(note ? { writing_note: note } : {}), ...(reviewNote ? { review_note: reviewNote } : {}) };
       }),
   );
 
