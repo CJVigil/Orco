@@ -1616,6 +1616,12 @@ export function createApp(store: Store, options: AppOptions = {}) {
     const extra = { ...(notes.length ? { orgNotes: notes } : {}), ...(journal.length ? { journal } : {}) };
     res.json(Object.keys(extra).length ? { ...ticket, ...extra } : ticket);
   });
+  // Remove confidential text from a comment or history entry (#160).
+  api.post('/tickets/:ref/activity/:id/remove', (req, res) => {
+    const id = optionalInt(req.params.id);
+    if (id === undefined) throw new OrcoError('invalid', 'Expected a history entry id');
+    res.json(store.tickets.removeText(req.participant!, String(req.params.ref), id, typeof req.body?.field === 'string' ? req.body.field : undefined));
+  });
   // Quick notes (#161).
   api.get('/projects/:project/quick-notes', (req, res) => {
     res.json({ quickNotes: store.quickNotes.list(req.participant!, String(req.params.project), { from: typeof req.query.from === 'string' ? req.query.from : undefined, to: typeof req.query.to === 'string' ? req.query.to : undefined }) });

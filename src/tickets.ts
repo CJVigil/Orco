@@ -1223,6 +1223,55 @@ export class Tickets {
   }
 
   /**
+   * Removes confidential text from one comment or history entry (#160): its author (or the agent's
+   * owner) or a project admin replaces the text with "(removed by <name>)", keeping the entry, its
+   * time and its author. Search follows (the index is kept by triggers). The audit log is append-only
+   * and backups are copies: neither changes, and the confirmation says so.
+   */
+  removeText(actor: Participant, ref: string, activityId: number, field?: string): Ticket {
+    const row = this.byRef(actor, ref);
+    this.store.assertWrite(actor, row.project_id);
+    const entry = this.store.db.prepare('SELECT id, actor_id, kind, body, detail FROM ticket_activity WHERE id = ? AND ticket_id = ?').get(activityId, row.id) as
+      | { id: number; actor_id: number | null; kind: string; body: string | null; detail: string | null }
+      | undefined;
+    if (!entry) throw new OrcoError('not_found', `${refOf(row)} has no history entry ${activityId}`);
+    const author = entry.actor_id === null ? null : this.store.participantById(entry.actor_id);
+    const mine = author !== null && (author.id === actor.id || (author.kind === 'agent' && author.ownerId === actor.id));
+    const admin = actor.kind === 'user' && !actor.scope && (this.store.roleIn(actor, row.project_id) === 'admin' || this.store.isOrgAdmin(actor));
+    if (!mine && !admin) throw new OrcoError('forbidden', 'Only whoever wrote it (or the agent\'s owner) or a project admin removes text from it');
+    const stamp = `(removed by ${actor.name})`;
+    let removed = 0;
+    if (entry.kind === 'comment') {
+      if (field) throw new OrcoError('invalid', 'A comment has no fields; leave field out');
+      if (entry.body !== stamp) {
+        const detail = { ...(entry.detail ? (JSON.parse(entry.detail) as object) : {}), removed: { by: actor.name, at: new Date(this.store.now()).toISOString() } };
+        this.store.db.prepare('UPDATE ticket_activity SET body = ?, detail = ? WHERE id = ?').run(stamp, JSON.stringify(detail), entry.id);
+        removed = 1;
+      }
+    } else if (entry.kind === 'change' && entry.detail) {
+      const detail = JSON.parse(entry.detail) as { changes?: { field: string; from: unknown; to: unknown }[]; removed?: unknown };
+      const scrub = (v: unknown) => (typeof v === 'string' && v !== stamp ? (removed++, stamp) : v);
+      // Without a field, the free-text ones: statuses, people and dates stay readable.
+      const text = new Set(['title', 'description', 'nextStep', 'waitingOn', 'blockedReason', 'handoff', 'doneOverride', 'rule']);
+      for (const c of detail.changes ?? []) {
+        if (field ? c.field !== field : !text.has(c.field)) continue;
+        c.from = scrub(c.from);
+        c.to = scrub(c.to);
+      }
+      if (field && !(detail.changes ?? []).some((c) => c.field === field)) throw new OrcoError('not_found', `History entry ${activityId} did not change ${field}`);
+      if (removed) {
+        detail.removed = { by: actor.name, at: new Date(this.store.now()).toISOString() };
+        this.store.db.prepare('UPDATE ticket_activity SET detail = ? WHERE id = ?').run(JSON.stringify(detail), entry.id);
+      }
+    } else throw new OrcoError('invalid', 'Only comments and changes hold text to remove');
+    if (removed) {
+      this.store.audit.record(actor, 'ticket.remove_text', { projectId: row.project_id, subject: `ticket:${refOf(row)}`, detail: { entry: activityId, kind: entry.kind, field: field ?? null } });
+      this.changed(row);
+    }
+    return this.detail(actor, row.id);
+  }
+
+  /**
    * Takes an unassigned ticket for yourself, atomically: two agents claiming the same ticket at once
    * cannot both win. Moves it to the first started status unless `start` is false. No task starts.
    */

@@ -119,6 +119,7 @@ export const TOOLS: Record<string, Area> = {
   save_note: 'tickets',
   quick_note: 'tickets',
   quick_note_to_ticket: 'tickets',
+  remove_ticket_text: 'tickets',
   // Shared resources and other agents.
   acquire_lock: 'locks',
   renew_lock: 'locks',

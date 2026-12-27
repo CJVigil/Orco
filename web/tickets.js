@@ -2218,6 +2218,25 @@ export function createTickets(ctx) {
     // People's words stand out and show in full; agents' fold to their first line (#84).
     const peopleOnly = peopleOnlyOn();
     const entries = peopleOnly ? ticket.activity.filter((a) => a.kind === 'comment' && a.actorKind === 'user') : ticket.activity;
+    // Remove confidential text (#160): on your own entries; a project admin's are refused by the server if not theirs.
+    const removeLink = (a) =>
+      a.kind === 'comment' || a.kind === 'change'
+        ? el('button', {
+            class: 'link-button small remove-text',
+            type: 'button',
+            text: 'Remove text',
+            title: 'Replace the text of this entry with "(removed by you)"',
+            onclick: async () => {
+              if (!confirm('Remove the text of this entry? It becomes "(removed by you)" on the ticket, in its history and in search. Backups and the audit log keep the original.')) return;
+              try {
+                const fresh = await api(`/tickets/${encodeURIComponent(ticket.ref)}/activity/${a.id}/remove`, { method: 'POST', body: {} });
+                renderDetail(fresh);
+              } catch (err) {
+                notify(err.message);
+              }
+            },
+          })
+        : null;
     const items = entries.map((a) => {
       const who = a.actor ? `${a.actor}${a.via ? ` via ${a.via}` : ''}` : 'Orco';
       if (a.kind === 'comment') {
@@ -2233,6 +2252,7 @@ export function createTickets(ctx) {
             a.body ? (person ? el('div', { class: 'md ticket-text' }, richText(a.body, { headline: true })) : folded(a.body, { firstLineOnly: true, headline: true })) : null,
             commentFiles(ticket, a),
             sessionLinkFor(a),
+            a.detail?.removed ? null : removeLink(a),
           ),
         );
       }
@@ -2247,7 +2267,7 @@ export function createTickets(ctx) {
         'li',
         { class: 'activity-event' },
         el('span', { class: 'activity-dot', 'aria-hidden': 'true' }),
-        el('span', {}, a.actor ? [el('strong', { text: who }), ` ${text}`] : `${text[0].toUpperCase()}${text.slice(1)}`, a.kind === 'task' && a.body ? el('span', { class: 'activity-note', text: ` — ${a.body}` }) : null, el('span', { class: 'muted small', text: ` · ${ago(a.createdAt)}` }), sessionLinkFor(a)),
+        el('span', {}, a.actor ? [el('strong', { text: who }), ` ${text}`] : `${text[0].toUpperCase()}${text.slice(1)}`, a.kind === 'task' && a.body ? el('span', { class: 'activity-note', text: ` — ${a.body}` }) : null, el('span', { class: 'muted small', text: ` · ${ago(a.createdAt)}` }), sessionLinkFor(a), a.kind === 'change' && !a.detail?.removed && a.detail?.changes?.some((c) => typeof c.from === 'string' || typeof c.to === 'string') ? removeLink(a) : null),
       );
     });
     const box = el('textarea', { rows: '2', placeholder: 'Leave a comment, or / for commands', 'aria-label': 'Comment' });

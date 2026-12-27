@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Remove confidential text (#160): *Remove text* on a ticket comment or history entry, and the `remove_ticket_text` tool, replace its text with "(removed by ana)" while keeping the entry, its time and its author; it leaves the ticket, its history, `get_ticket` and search. Its author (or the agent's owner) or a project admin can do it. Backups and the append-only audit log keep the original, and the confirmation says so.
+
 - Quick notes (#161): a small question and its answer logged in one call (`quick_note`, `POST /api/projects/:project/quick-notes`), done when saved, never on the board or in open counts. Search finds them, the day report lists them under "Also answered", and `quick_note_to_ticket` turns one into a normal ticket that keeps its text.
 
 - Waiting on someone outside Orco (#162): `waiting_on` also takes a party that is not an Orco account, like "vendor" or "IT" (`waitingOutside` on the ticket); it shows on the card and pings nobody. The In Review column groups tickets by who they wait on (you, other people, outside parties, nobody named) with a count and the oldest age, and `update_ticket` reminds an agent that moves a ticket to In Review with nobody named to say who does the last check.

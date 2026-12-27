@@ -7022,3 +7022,8 @@ select {
 .review-group { display: flex; align-items: baseline; gap: 4px; padding: 6px 4px 2px; font-size: 12px; font-weight: 600; color: var(--muted, #6b7280); }
 .review-group.mine .review-who { color: var(--accent, #4f46e5); }
 .review-group + .ticket-card, .review-group + * { margin-top: 2px; }
+
+/* Remove text (#160): quiet until the entry is hovered. */
+.remove-text { margin-left: 8px; opacity: 0; }
+.activity-comment:hover .remove-text, .activity-event:hover .remove-text, .remove-text:focus { opacity: 1; }
+@media (hover: none) { .remove-text { opacity: 1; } }

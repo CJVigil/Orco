@@ -866,6 +866,24 @@ export function buildMcpServer(store: Store, presence: Presence, me: Participant
     );
   }
 
+  // Remove confidential text (#160): from a comment or history entry you wrote.
+  server.registerTool(
+    'remove_ticket_text',
+    {
+      annotations: annotate('remove_ticket_text'),
+      description:
+        'Remove text that should not be there (something confidential) from one comment or history entry on a ticket: yours, or any as a project admin. ' +
+        'The text becomes "(removed by <you>)"; the entry, its time and author stay. entry is an activity id from get_ticket. For a change entry, ' +
+        'field narrows it to one field (like next_step written nextStep); without it the free-text fields are removed. Backups and the audit log keep the original.',
+      inputSchema: z.object({ ticket: z.string(), entry: z.number().int(), field: z.string().optional() }),
+    },
+    async ({ ticket, entry, field }) =>
+      run(() => {
+        const t = store.tickets.removeText(me, ticket, entry, field === 'next_step' ? 'nextStep' : field);
+        return { ref: t.ref, removed: entry, note: 'Removed from the ticket, its history, get_ticket and search. Backups and the audit log keep the original.' };
+      }),
+  );
+
   // Quick notes (#161): a small question answered, without a ticket.
   server.registerTool(
     'quick_note',
