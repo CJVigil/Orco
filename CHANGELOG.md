@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Full organization export (#155): *Portfolio → Controls → Your data* or `orco export-org <folder>` writes everything (people and their emails, projects with statuses, folders, labels, milestones and notes, every ticket with comments, history, criteria and files) as one JSON bundle plus people, tickets and comments CSVs. *Import* or `orco import-org` rebuilds it in a server with no projects yet, with the same ticket numbers, authors and times. Tokens are never exported.
+
 - Inbound tickets from another system (#156): an integration token with the `intake` scope posts requests to `POST /api/integration/intake` with its own reference and a link back. They wait in the project's *Needs review* list until a person accepts (optionally assigning) or dismisses them; the same reference sent again updates the request or the ticket it became, and the ticket shows its source.
 
 - Project templates (#158): *New project* asks what to start from. "team" gives To do, Doing, Waiting, Done, the folders Requests, Maintenance and General, and no code links on tickets; "software" is the usual board and stays the default. Org admins change templates or add their own (`PUT /api/project-templates/:name`).

@@ -21,6 +21,7 @@ import { oauthRouter } from './oauth-routes.js';
 import { Presence, type PresenceChange } from './presence.js';
 import { acceptUpload, tokenMatches } from './pushrestore.js';
 import { actingForAllows, isIntegrationToken } from './integrations.js';
+import { exportCsv, exportOrg, importOrg } from './orgexport.js';
 import { RateLimiter } from './ratelimit.js';
 import { type Message, OrcoError, type Participant, type Store } from './store.js';
 import { parsePolicy } from './policies.js';
@@ -806,6 +807,10 @@ export function createApp(store: Store, options: AppOptions = {}) {
   };
   const jsonBody = (limit: string) => [express.json({ limit }), maskBody];
   const api = express.Router();
+  // The whole organization back in (#155): a large body, so its own route before the 64kb limit.
+  app.post('/api/admin/import', auth, ...jsonBody(process.env.ORCO_IMPORT_MAX_BYTES || '512mb'), rejectCrossSite, (req, res) => {
+    res.status(201).json(importOrg(store, req.participant!, req.body));
+  });
   api.use(auth, ...jsonBody('64kb'), rejectCrossSite);
 
   api.get('/me', (req, res) => {
@@ -1656,6 +1661,17 @@ export function createApp(store: Store, options: AppOptions = {}) {
     const id = optionalInt(req.params.id);
     if (id === undefined) throw new OrcoError('invalid', 'Expected a request id');
     res.json(store.intake.dismiss(req.participant!, id));
+  });
+  // Full organization export (#155): the JSON bundle, or one of its CSVs.
+  api.get('/admin/export', (req, res) => {
+    const bundle = exportOrg(store, req.participant!);
+    res.set('Content-Disposition', `attachment; filename="orco-export-${bundle.exportedAt.slice(0, 10)}.json"`).json(bundle);
+  });
+  api.get('/admin/export/:file', (req, res) => {
+    const files = exportCsv(exportOrg(store, req.participant!));
+    const name = String(req.params.file) as keyof typeof files;
+    if (!(name in files)) throw new OrcoError('not_found', `Exports are ${Object.keys(files).join(', ')}`);
+    res.type('text/csv').set('Content-Disposition', `attachment; filename="${name}"`).send(files[name]);
   });
   // Quick notes (#161).
   api.get('/projects/:project/quick-notes', (req, res) => {

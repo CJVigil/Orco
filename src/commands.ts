@@ -8,8 +8,8 @@ import { Oidc, type OidcConfig } from './oidc.js';
 import { HostedRunner } from './hosted-runner.js';
 import { normalizeIdentity } from './identities.js';
 import { randomBytes } from 'node:crypto';
-import { existsSync, readFileSync } from 'node:fs';
-import { dirname, extname, resolve } from 'node:path';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname, extname, join, resolve } from 'node:path';
 import { createRequire } from 'node:module';
 import { parseArgs } from 'node:util';
 import { Backups, backupAsIs, backupTo, networkFilesystemWarning, restore } from './backups.js';
@@ -22,6 +22,7 @@ import { CLIENT_COMMANDS, CLIENT_USAGE, readStdin, runClient } from './client.js
 import { checkTimeZone, parseCron } from './cron.js';
 import { applyPending, checkBackup, pushRestore } from './pushrestore.js';
 import { INTEGRATION_SCOPES } from './integrations.js';
+import { exportCsv, exportOrg, importOrg } from './orgexport.js';
 import { migrate as migrateData, nativeBackup } from './storage/migrate.js';
 import { openStorage } from './storage/open.js';
 import { describeTarget, parseTarget, targetFromEnv } from './storage/target.js';
@@ -60,6 +61,8 @@ Server commands (run where the database lives):
                              Copy everything between SQLite, PostgreSQL and MongoDB (stop the server first);
                              --to defaults to the configured database; refuses a target holding data
                              (unless --force), resumes a stopped copy, checks every table
+  export-org <folder>        Everything (people, projects, tickets, comments, history, files) as JSON + CSVs
+  import-org <file.json>     Rebuild an export in a server with no projects yet
   vault export|import <dir>  Org memory as an Obsidian-compatible folder (one note per file, INDEX.md)
   tools                      Every MCP tool, what it touches, and which agent levels may call it
   service install|status|start|stop|restart|logs [N]|uninstall
@@ -488,7 +491,7 @@ export function main(): void {
   const restoreDir = process.env.ORCO_BACKUP_DIR?.trim() || (target.kind === 'sqlite' ? dirname(resolve(target.path)) : process.cwd());
   if (command === 'serve') applyPending(restoreDir, target, (m) => console.log(`${new Date().toISOString()} ${m}`));
   const store = new Store(openStorage(target, { snapshotDir: process.env.ORCO_BACKUP_DIR?.trim() || (target.kind === 'sqlite' ? dirname(resolve(target.path)) : undefined), log: (m) => console.log(m) }).db, { limits: limitsFromEnv(), secretsKey: parseSecretsKey(process.env.ORCO_SECRETS_KEY), digest: digestFromEnv() });
-  const key = sub && !['serve', 'list', 'backup', 'import'].includes(command) ? `${command} ${sub}` : command;
+  const key = sub && !['serve', 'list', 'backup', 'import', 'export-org', 'import-org'].includes(command) ? `${command} ${sub}` : command;
 
   switch (key) {
     case 'serve': {
@@ -648,6 +651,23 @@ export function main(): void {
       if (!owner || !name) throw new OrcoError('invalid', 'Usage: orco agent add <owner> <name>');
       const { token } = store.createAgent(owner, name);
       console.log(`Created agent ${name} owned by ${owner}. Token (shown once):\n${token}`);
+      return;
+    }
+    case 'export-org': {
+      const dir = sub ? resolve(sub) : undefined;
+      if (!dir) throw new OrcoError('invalid', 'Usage: orco export-org <folder>');
+      mkdirSync(dir, { recursive: true });
+      const bundle = exportOrg(store, null);
+      writeFileSync(join(dir, 'orco-export.json'), JSON.stringify(bundle, null, 2));
+      for (const [name, text] of Object.entries(exportCsv(bundle))) writeFileSync(join(dir, name), text);
+      const tickets = bundle.projects.reduce((n, p) => n + p.tickets.length, 0);
+      console.log(`Wrote ${bundle.people.length} people, ${bundle.projects.length} projects and ${tickets} tickets to ${dir} (orco-export.json, people.csv, tickets.csv, comments.csv).`);
+      return;
+    }
+    case 'import-org': {
+      if (!sub) throw new OrcoError('invalid', 'Usage: orco import-org <orco-export.json> (into a server with no projects yet)');
+      const result = importOrg(store, null, JSON.parse(readFileSync(sub, 'utf8')));
+      console.log(`Imported ${result.projects} projects, ${result.tickets} tickets and ${result.comments} comments; added ${result.people} people. Send people sign-in links (orco user link <name>); agents need new tokens (orco token rotate <name>).`);
       return;
     }
     case 'integration add': {

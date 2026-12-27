@@ -514,7 +514,7 @@ export function createPortfolio(ctx) {
     const deploy = administered.length || admin ? await Promise.all([api('/freezes'), api('/deploy-windows')]) : null;
     return [
       policyFile?.file ? el('p', { class: 'small muted plan-card', text: `Managed by the policy file ${policyFile.file}${policyFile.locked.length ? `: ${policyFile.locked.join(', ')} can only change there` : ''}.` }) : null,
-      pausesCard(state.pauses, administered, agents), deploy ? deployCard(deploy[0], deploy[1], administered, admin) : null, budgetsCard(state.budgets, administered, agents), scope ? scopeCard(scope) : null, rules ? rulesCard(rules) : null, admin ? updateCard() : null, admin ? peopleCard(setup.proxy ?? (setup.oidc ? { label: setup.oidc.label } : null)) : null, admin ? integrationsCard() : null, admin ? modelsCard(models) : null, admin ? onyxCard(onyx) : null, admin ? outlineCard(outline) : null, policy ? policyCard(policy, administered) : null, admin ? groupsCard(groups) : null];
+      pausesCard(state.pauses, administered, agents), deploy ? deployCard(deploy[0], deploy[1], administered, admin) : null, budgetsCard(state.budgets, administered, agents), scope ? scopeCard(scope) : null, rules ? rulesCard(rules) : null, admin ? updateCard() : null, admin ? peopleCard(setup.proxy ?? (setup.oidc ? { label: setup.oidc.label } : null)) : null, admin ? integrationsCard() : null, admin ? dataCard() : null, admin ? modelsCard(models) : null, admin ? onyxCard(onyx) : null, admin ? outlineCard(outline) : null, policy ? policyCard(policy, administered) : null, admin ? groupsCard(groups) : null];
   }
 
   /** Freezes and deploy windows (#112): start or end a freeze, and the weekly windows deploys keep to. */
@@ -869,6 +869,33 @@ export function createPortfolio(ctx) {
       result,
       tokenRow(copyRow),
       el('p', { class: 'small muted', text: 'Someone lost access? Whoever runs the server makes them a new sign-in link with orco user link <name>.' }),
+    );
+  }
+
+  /** Take everything out, or bring an export into an empty server (#155). */
+  function dataCard() {
+    const out = el('p', { class: 'small' });
+    const file = el('input', { type: 'file', accept: '.json,application/json', 'aria-label': 'Export file to import' });
+    const importIt = async () => {
+      const f = file.files?.[0];
+      if (!f) return notify('Choose an orco-export.json first');
+      if (!confirm(`Import ${f.name}? This works only on a server with no projects yet.`)) return;
+      try {
+        const r = await api('/admin/import', { method: 'POST', body: JSON.parse(await f.text()) });
+        out.textContent = `Imported ${r.projects} projects, ${r.tickets} tickets and ${r.comments} comments; added ${r.people} people. Send them sign-in links from People.`;
+      } catch (err) {
+        notify(err.message);
+      }
+    };
+    const link = (href, text) => el('a', { class: 'button small', href, download: '', text });
+    return el(
+      'section',
+      { class: 'plan-card' },
+      el('h3', { text: 'Your data' }),
+      el('p', { class: 'small muted', text: 'Everything your organization put in Orco: people, projects, tickets with comments, history and files. Tokens are never included.' }),
+      el('div', { class: 'pf-row' }, link('api/admin/export', 'Export everything (JSON)'), link('api/admin/export/tickets.csv', 'Tickets CSV'), link('api/admin/export/comments.csv', 'Comments CSV'), link('api/admin/export/people.csv', 'People CSV')),
+      el('div', { class: 'pf-row' }, file, el('button', { class: 'small', type: 'button', text: 'Import into this server', onclick: () => void importIt() })),
+      out,
     );
   }
 
