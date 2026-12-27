@@ -8,6 +8,7 @@ import { Outline } from './outline.js';
 import { Journal } from './journal.js';
 import { Integrations } from './integrations.js';
 import { QuickNotes } from './quicknotes.js';
+import { ProjectTemplates } from './templates.js';
 import { ToolLevels, type ToolAccess } from './tooltable.js';
 import { Guests } from './guests.js';
 import { Incidents } from './incidents.js';
@@ -317,6 +318,7 @@ export class Store {
   readonly journal: Journal;
   readonly integrations: Integrations;
   readonly quickNotes: QuickNotes;
+  readonly templates: ProjectTemplates;
   readonly roomStatus: RoomStatuses;
   readonly safety: Safety;
   readonly attention: Attention;
@@ -383,6 +385,7 @@ export class Store {
     this.journal = new Journal(this);
     this.integrations = new Integrations(this);
     this.quickNotes = new QuickNotes(this);
+    this.templates = new ProjectTemplates(this);
     this.roomStatus = new RoomStatuses(this);
     this.safety = new Safety(this);
     this.attention = new Attention(this);
@@ -778,17 +781,23 @@ export class Store {
     return everyone.filter((p) => this.canSee(p, project.id));
   }
 
-  createProject(actor: Participant, name: string): Project {
+  createProject(actor: Participant, name: string, options: { template?: string } = {}): Project {
     this.unscoped(actor, 'create projects');
     if (actor.kind !== 'user') throw new OrcoError('forbidden', 'Only people create projects; ask your owner to create it');
     checkName('Project', name);
+    // What it starts with (#158): the software board by default, or a team template.
+    const template = this.templates.get(options.template);
     const userId = this.humanOf(actor);
     this.begin();
     try {
       const { lastInsertRowid } = this.db
-        .prepare('INSERT INTO projects (name, created_by) VALUES (?, ?)')
-        .run(name, actor.id);
+        .prepare('INSERT INTO projects (name, created_by, template, code_features) VALUES (?, ?, ?, ?)')
+        .run(name, actor.id, template.name, template.code ? 1 : 0);
       const projectId = Number(lastInsertRowid);
+      const status = this.db.prepare('INSERT INTO ticket_statuses (project_id, name, category, position) VALUES (?, ?, ?, ?)');
+      template.statuses.forEach((s, i) => status.run(projectId, s.name, s.category, i));
+      const folder = this.db.prepare('INSERT INTO ticket_folders (project_id, name, position, created_at) VALUES (?, ?, ?, ?)');
+      template.folders.forEach((f, i) => folder.run(projectId, f, i, new Date(this.now()).toISOString()));
       this.db.prepare("INSERT INTO project_members (project_id, user_id, role) VALUES (?, ?, 'admin')").run(projectId, userId);
       this.db
         .prepare("INSERT INTO rooms (project_id, name, created_by) VALUES (?, 'general', ?)")

@@ -1481,6 +1481,10 @@ export const MIGRATIONS = [
   CREATE TRIGGER search_quick_ad AFTER DELETE ON quick_notes BEGIN
     DELETE FROM search_fts WHERE rowid = OLD.id * 8 + 7;
   END;
+  `,  // 71: project templates (#158): which one a project started from, and whether it shows code links.
+  `
+  ALTER TABLE projects ADD COLUMN template TEXT;
+  ALTER TABLE projects ADD COLUMN code_features INTEGER NOT NULL DEFAULT 1;
   `,
 ];
 

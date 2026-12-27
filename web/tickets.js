@@ -895,7 +895,8 @@ export function createTickets(ctx) {
 
   /** Commits that name the ticket, with their CI result and whether they are deployed (#107). */
   function commitsStrip(ticket) {
-    if (!ticket.commits?.length) return null;
+    // Team projects (#158) show no code links.
+    if (!ticket.commits?.length || t.plan?.codeFeatures === false) return null;
     const badge = (c) =>
       c.deployedAt
         ? el('span', { class: 'ci-badge ok', text: 'deployed' })

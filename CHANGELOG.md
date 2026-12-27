@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Project templates (#158): *New project* asks what to start from. "team" gives To do, Doing, Waiting, Done, the folders Requests, Maintenance and General, and no code links on tickets; "software" is the usual board and stays the default. Org admins change templates or add their own (`PUT /api/project-templates/:name`).
+
 - Remove confidential text (#160): *Remove text* on a ticket comment or history entry, and the `remove_ticket_text` tool, replace its text with "(removed by ana)" while keeping the entry, its time and its author; it leaves the ticket, its history, `get_ticket` and search. Its author (or the agent's owner) or a project admin can do it. Backups and the append-only audit log keep the original, and the confirmation says so.
 
 - Quick notes (#161): a small question and its answer logged in one call (`quick_note`, `POST /api/projects/:project/quick-notes`), done when saved, never on the board or in open counts. Search finds them, the day report lists them under "Also answered", and `quick_note_to_ticket` turns one into a normal ticket that keeps its text.

@@ -373,6 +373,9 @@ export interface ProjectPlan {
   cycles: Cycle[];
   folders: Folder[];
   members: { name: string; kind: 'user' | 'agent'; owner: string | null }[];
+  /** The template it started from, and whether tickets show commits, branches and deploys (#158). */
+  template: string | null;
+  codeFeatures: boolean;
 }
 
 export interface Written {
@@ -1470,10 +1473,16 @@ export class Tickets {
 
   plan(actor: Participant, project: string): ProjectPlan {
     const proj = this.project(actor, project);
-    const key = (this.store.db.prepare('SELECT ticket_key FROM projects WHERE id = ?').get(proj.id) as { ticket_key: string }).ticket_key;
+    const { ticket_key: key, template, code_features } = this.store.db.prepare('SELECT ticket_key, template, code_features FROM projects WHERE id = ?').get(proj.id) as {
+      ticket_key: string;
+      template: string | null;
+      code_features: number;
+    };
     return {
       project: proj.name,
       key,
+      template,
+      codeFeatures: code_features === 1,
       scope: this.store.scope.statusOf(proj.id),
       orderRules: this.store.order.forProject(proj.id),
       statuses: this.statuses(proj.id),

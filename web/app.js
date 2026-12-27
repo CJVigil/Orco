@@ -3292,11 +3292,34 @@ function ask({ title, label, hint, value = '', submit, options = [] }) {
 const NAME_HINT = 'Lowercase letters, digits and dashes.';
 
 async function newProject() {
+  // A template to start from (#158): the software board, a team board, or the org's own.
+  let templates = [];
+  try {
+    templates = (await api('/project-templates')).templates;
+  } catch {
+    templates = [];
+  }
+  let template = 'software';
+  if (templates.length > 1) {
+    const picked = await ask({
+      title: 'New project',
+      label: 'Start from',
+      hint: templates.map((t) => `${t.name}: ${t.description}`).join(' · '),
+      value: 'software',
+      options: templates.map((t) => t.name),
+      submit: async (name) => {
+        if (!templates.some((t) => t.name === name)) throw new Error(`Pick one of ${templates.map((t) => t.name).join(', ')}`);
+        return name;
+      },
+    });
+    if (!picked) return;
+    template = picked;
+  }
   const project = await ask({
     title: 'New project',
     label: 'Project name',
     hint: `${NAME_HINT} You become a member, and a #general room is created.`,
-    submit: (name) => api('/projects', { method: 'POST', body: { name } }),
+    submit: (name) => api('/projects', { method: 'POST', body: { name, template } }),
   });
   if (!project) return;
   await loadStructure();

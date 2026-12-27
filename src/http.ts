@@ -1042,7 +1042,18 @@ export function createApp(store: Store, options: AppOptions = {}) {
     res.json(store.listProjects(req.participant!));
   });
   api.post('/projects', (req, res) => {
-    res.status(201).json(store.createProject(req.participant!, String(req.body?.name ?? '')));
+    res.status(201).json(store.createProject(req.participant!, String(req.body?.name ?? ''), { template: typeof req.body?.template === 'string' ? req.body.template : undefined }));
+  });
+  // Project templates (#158): everyone sees them; org admins change them.
+  api.get('/project-templates', (_req, res) => {
+    res.json({ templates: store.templates.list() });
+  });
+  api.put('/project-templates/:name', (req, res) => {
+    res.json(store.templates.set(req.participant!, String(req.params.name), req.body ?? {}));
+  });
+  api.delete('/project-templates/:name', (req, res) => {
+    store.templates.reset(req.participant!, String(req.params.name));
+    res.status(204).end();
   });
   api.post('/projects/:project/members', (req, res) => {
     const role = req.body?.role === undefined ? 'member' : req.body.role;
