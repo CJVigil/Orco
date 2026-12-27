@@ -235,6 +235,20 @@ Sign-in asks for `openid profile email groups` and reads `sub` and `groups` from
 
 Agents and their tokens are unaffected.
 
+### Inside the hub's frame
+
+With hub mode on and `ORCO_FRAME_ANCESTORS` listing the hub, people who open Orco in the hub's frame
+land signed in: Orco first tries a silent sign-in in a hidden frame (`prompt=none`), which the hub
+answers at once when they are signed in there. If the hub says no, or does not allow its sign-in
+page in a frame, they get one *Sign in with …* button that opens the hub in a small window, which
+closes by itself. Either way the framed app receives a one-time code from its own origin and signs
+itself in with it.
+
+In hub mode Orco's cookies are `SameSite=None; Secure; Partitioned`, so they work inside the frame
+and are kept per parent site; serve Orco over HTTPS. Cross-site requests are still refused by
+origin checks. Signing out in the frame signs out of the hub as well, and that tab does not sign in
+silently again until the person clicks.
+
 ## Sign in with Google (through your proxy)
 
 Orco never talks to Google itself (the server makes no outbound calls). Instead, the proxy in front of

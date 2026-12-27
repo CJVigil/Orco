@@ -4315,11 +4315,53 @@ async function start() {
   void notify.registerWorker(openFromNotification);
 }
 
+/*
+ * Inside a hub's frame (#157): try signing in without a screen in a hidden frame (the hub answers at
+ * once if the person is signed in there), and otherwise offer one click that opens the hub in a
+ * popup. Either way a one-time code comes back from this origin, and this page signs in with it.
+ */
+let embeddedTried = false;
+function embeddedSignIn(label) {
+  const framed = window.top !== window;
+  const onMessage = (event) => {
+    if (event.origin !== location.origin || !event.data || typeof event.data !== 'object') return;
+    if (event.data.type === 'orco-signin' && /^[\w-]+$/.test(event.data.code)) {
+      window.removeEventListener('message', onMessage);
+      location.hash = `#signin=${event.data.code}`;
+      location.reload();
+    } else if (event.data.type === 'orco-signin-failed') {
+      document.getElementById('orco-silent-signin')?.remove();
+      showButton();
+    }
+  };
+  const showButton = () => {
+    $('login-proxy').replaceChildren(
+      el('button', { class: 'primary', type: 'button', text: `Sign in with ${label}`, onclick: () => window.open('auth/oidc/start?mode=popup', 'orco-signin', 'width=480,height=680') }),
+      el('p', { class: 'muted small', text: 'Opens a small window; it closes by itself.' }),
+    );
+    $('login-proxy').hidden = false;
+  };
+  window.addEventListener('message', onMessage);
+  if (!framed || embeddedTried || justSignedOut()) return showButton();
+  embeddedTried = true;
+  const frame = el('iframe', { id: 'orco-silent-signin', src: 'auth/oidc/start?mode=silent', title: 'Signing in', 'aria-hidden': 'true', tabindex: '-1' });
+  frame.style.cssText = 'position:absolute;width:0;height:0;border:0;visibility:hidden';
+  document.body.append(frame);
+  // A hub that refuses to be framed never answers: offer the click after a few seconds.
+  setTimeout(() => {
+    if (document.getElementById('orco-silent-signin')) {
+      document.getElementById('orco-silent-signin').remove();
+      showButton();
+    }
+  }, 6000);
+}
+
 async function showLogin() {
   $('app').hidden = true;
   $('login').hidden = false;
   const setup = await api('/setup').catch(() => ({ needed: false }));
   if (setup.needed) return guide.showSetup(/^#setup=([\w-]+)$/.exec(location.hash)?.[1], () => start());
+  if (setup.oidc?.hub) embeddedSignIn(setup.oidc.label);
   const proxy = setup.proxy;
   if (proxy?.user) {
     // Signed in to the proxy with a linked login: straight in, unless you just signed out here.

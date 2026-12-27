@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Seamless sign-in inside a hub's frame (#157): with OIDC hub mode on, Orco shown in the hub's frame tries a silent sign-in (`prompt=none`) in a hidden frame and, if the hub says no or refuses framing, offers one click that signs in through a popup; a one-time code hands the session to the framed app. Cookies are `SameSite=None; Secure; Partitioned` in hub mode, and the app allows the hub in `frame-src`.
+
 - Simple member mode (#154): a *Simple view* for people outside engineering shows *My tasks* (their open tickets with status and progress right there), each project's progress with its team board, and tickets, without rooms, agents, locks, approvals or Portfolio. People switch it from the menu under their name; org admins set it for someone and can lock it (*Portfolio → Controls → People*, `PUT /api/users/:name/ui-mode`). *My tasks* is in the sidebar for everyone.
 
 - Full organization export (#155): *Portfolio → Controls → Your data* or `orco export-org <folder>` writes everything (people and their emails, projects with statuses, folders, labels, milestones and notes, every ticket with comments, history, criteria and files) as one JSON bundle plus people, tickets and comments CSVs. *Import* or `orco import-org` rebuilds it in a server with no projects yet, with the same ticket numbers, authors and times. Tokens are never exported.

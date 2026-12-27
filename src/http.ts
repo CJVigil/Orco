@@ -79,6 +79,8 @@ export function frameAncestors(raw = process.env.ORCO_FRAME_ANCESTORS): string {
 /** The hub's ID token, for signing out there too (#143). */
 const OIDC_IDT_COOKIE = 'orco_oidc_idt';
 const OIDC_PENDING_COOKIE = 'orco_oidc_login';
+/** How a sign-in started (#157): in a hidden frame (silent) or a popup, so the callback hands back a code. */
+const OIDC_MODE_COOKIE = 'orco_oidc_mode';
 /** The header in which the sign-in proxy proves itself to Orco (ORCO_AUTH_SECRET). */
 const PROXY_SECRET_HEADER = 'x-orco-auth-secret';
 const COOKIE = 'orco_token';
@@ -430,6 +432,11 @@ export function createApp(store: Store, options: AppOptions = {}) {
   // A login an OpenID provider vouched for that is linked to nobody yet: kept briefly, for this browser
   // only, so signing in another way (and confirming) can link it.
   const oidc = options.oidc;
+  // Hub mode (#143) means Orco runs inside the hub's frame (#157): cookies must cross into it
+  // (SameSite=None, Secure, Partitioned, kept per parent site); CSRF stays refused by Origin checks.
+  const embedded = Boolean(oidc?.config.app);
+  const cookieFlags = (req: Request, normal: 'strict' | 'lax') =>
+    embedded ? { sameSite: 'none' as const, secure: true, partitioned: true } : { sameSite: normal, secure: secureCookies(req, options.publicUrl) };
   const oidcPending = new Map<string, { identity: string; issuer: string; subject: string; expiresAt: number }>();
   const now = () => (options.now ?? Date.now)();
   const pendingEntry = (req: Request) => {
@@ -604,20 +611,26 @@ export function createApp(store: Store, options: AppOptions = {}) {
       // Sign-in through a proxy: whether it is on, what to call it, and who the proxy says you are.
       ...(proxyAuth ? { proxy: { label: proxyAuth.label, identity, user: identity ? (store.identities.userFor(identity)?.name ?? null) : null } } : {}),
       // Sign-in with an OpenID provider, and a login it vouched for that is linked to nobody yet.
-      ...(oidc ? { oidc: { label: oidc.config.label, pending: pendingLogin(req) } } : {}),
+      ...(oidc ? { oidc: { label: oidc.config.label, pending: pendingLogin(req), ...(embedded ? { hub: true } : {}) } } : {}),
     });
   });
 
   // Sign-in with an OpenID Connect provider: off to the provider, then back with a code.
   app.get('/auth/oidc/start', async (_req, res) => {
     if (!oidc) throw new OrcoError('not_found', 'Sign-in with an OpenID provider is not set up on this Orco');
-    const { url, cookie } = await oidc.start();
-    res.cookie(OIDC_COOKIE, cookie, { httpOnly: true, sameSite: 'lax', secure: secureCookies(_req, options.publicUrl), path: at('auth/oidc'), maxAge: 10 * 60_000 });
+    // Embedded in a hub's frame (#157): a silent try in a hidden frame, or one click in a popup.
+    const mode = embedded && (_req.query.mode === 'silent' || _req.query.mode === 'popup') ? String(_req.query.mode) : null;
+    const { url, cookie } = await oidc.start({ silent: mode === 'silent' });
+    res.cookie(OIDC_COOKIE, cookie, { httpOnly: true, ...cookieFlags(_req, 'lax'), path: at('auth/oidc'), maxAge: 10 * 60_000 });
+    if (mode) res.cookie(OIDC_MODE_COOKIE, mode, { httpOnly: true, ...cookieFlags(_req, 'lax'), path: at('auth/oidc'), maxAge: 10 * 60_000 });
+    else res.clearCookie(OIDC_MODE_COOKIE, { path: at('auth/oidc') });
     res.redirect(302, url);
   });
   app.get('/auth/oidc/callback', async (req, res) => {
     if (!oidc) throw new OrcoError('not_found', 'Sign-in with an OpenID provider is not set up on this Orco');
     res.clearCookie(OIDC_COOKIE, { path: at('auth/oidc') });
+    const mode = embedded ? readCookie(req.headers.cookie, OIDC_MODE_COOKIE) : undefined;
+    res.clearCookie(OIDC_MODE_COOKIE, { path: at('auth/oidc') });
     const ip = req.ip ?? 'unknown';
     try {
       if (logins.blocked(ip)) throw new OidcError('provider', 'Too many failed sign-ins. Wait 15 minutes and try again.', false);
@@ -625,10 +638,17 @@ export function createApp(store: Store, options: AppOptions = {}) {
       // Hub mode (#143): the hub's groups decide who gets in and as what; people are keyed on its subject.
       if (result.hub) {
         const { user, created } = store.identities.hubSignIn(result.hub);
-        const secure = secureCookies(req, options.publicUrl);
-        res.cookie(COOKIE, store.signins.startSession(user), { httpOnly: true, sameSite: 'strict', secure, path: basePath(), maxAge: SESSION_TTL_MS });
+        // From a hidden frame or popup (#157): a one-time sign-in code goes back to the framed app,
+        // which signs itself in with it, so its own (partitioned) cookie holds the session.
+        if (mode === 'silent' || mode === 'popup') {
+          const { code } = store.signins.createLink(null, user.name);
+          store.audit.record(user, 'signin.oidc', { subject: `user:${user.name}`, detail: { issuer: oidc.config.issuer, hub: true, role: result.hub.role, created, embedded: mode } });
+          res.redirect(302, at(`signin-done.html#code=${code}`));
+          return;
+        }
+        res.cookie(COOKIE, store.signins.startSession(user), { httpOnly: true, ...cookieFlags(req, 'strict'), path: basePath(), maxAge: SESSION_TTL_MS });
         // Kept for signing out of the hub too (id_token_hint); readable only by the server.
-        res.cookie(OIDC_IDT_COOKIE, result.hub.idToken, { httpOnly: true, sameSite: 'strict', secure, path: basePath(), maxAge: SESSION_TTL_MS });
+        res.cookie(OIDC_IDT_COOKIE, result.hub.idToken, { httpOnly: true, ...cookieFlags(req, 'strict'), path: basePath(), maxAge: SESSION_TTL_MS });
         store.audit.record(user, 'signin.oidc', { subject: `user:${user.name}`, detail: { issuer: oidc.config.issuer, hub: true, role: result.hub.role, created } });
         res.redirect(302, basePath());
         return;
@@ -647,19 +667,24 @@ export function createApp(store: Store, options: AppOptions = {}) {
         if (oidcPending.size >= 1000) oidcPending.delete(oidcPending.keys().next().value!);
         const id = randomBytes(24).toString('base64url');
         oidcPending.set(id, { identity, issuer, subject, expiresAt: now() + 10 * 60_000 });
-        res.cookie(OIDC_PENDING_COOKIE, id, { httpOnly: true, sameSite: 'lax', secure: secureCookies(req, options.publicUrl), path: basePath(), maxAge: 10 * 60_000 });
+        res.cookie(OIDC_PENDING_COOKIE, id, { httpOnly: true, ...cookieFlags(req, 'lax'), path: basePath(), maxAge: 10 * 60_000 });
         res.redirect(302, at('#!signin=unlinked'));
         return;
       }
-      res.cookie(COOKIE, store.signins.startSession(user!), { httpOnly: true, sameSite: 'strict', secure: secureCookies(req, options.publicUrl), path: basePath(), maxAge: SESSION_TTL_MS });
+      res.cookie(COOKIE, store.signins.startSession(user!), { httpOnly: true, ...cookieFlags(req, 'strict'), path: basePath(), maxAge: SESSION_TTL_MS });
       store.audit.record(user!, 'signin.oidc', { subject: `user:${user!.name}`, detail: { identity, issuer: oidc.config.issuer } });
       res.redirect(302, basePath());
     } catch (err) {
       // Only a sign-in that really came back to this browser counts against it: stray callbacks
       // (no state, someone else's) cannot lock everyone behind a shared address out.
       const bound = err instanceof OidcError ? err.bound : true;
-      if (bound) logins.hit(ip);
       const reason = err instanceof OidcError ? err.reason : 'provider';
+      // A silent try that finds nobody signed in at the hub is not a failed sign-in.
+      if (bound && !(mode === 'silent' && reason === 'denied')) logins.hit(ip);
+      if (mode === 'silent' || mode === 'popup') {
+        res.redirect(302, at(`signin-done.html#error=${reason}`));
+        return;
+      }
       store.audit.record(null, 'signin.oidc_failed', { detail: { reason, error: (err as Error).message.slice(0, 200) } });
       // The page shows its own words for the reason: nothing the provider (or a crafted link) wrote.
       res.redirect(302, at(`#!signin-error=${reason}`));
@@ -671,7 +696,7 @@ export function createApp(store: Store, options: AppOptions = {}) {
     if (!identity) throw new OrcoError('forbidden', `${proxyAuth.label} did not say who you are; open Orco through its sign-in page`);
     const user = store.identities.userFor(identity);
     if (!user) throw new OrcoError('forbidden', `${identity} is not linked to anyone on this Orco yet. Ask an org admin to add you with it, or sign in another way once and link it.`);
-    res.cookie(COOKIE, store.signins.startSession(user), { httpOnly: true, sameSite: 'strict', secure: secureCookies(req, options.publicUrl), path: basePath(), maxAge: SESSION_TTL_MS });
+    res.cookie(COOKIE, store.signins.startSession(user), { httpOnly: true, ...cookieFlags(req, 'strict'), path: basePath(), maxAge: SESSION_TTL_MS });
     store.audit.record(user, 'signin.proxy', { subject: `user:${user.name}`, detail: { identity } });
     res.json({ name: user.name });
   });
@@ -687,7 +712,7 @@ export function createApp(store: Store, options: AppOptions = {}) {
       const identity = vouchedLogin(req)?.identity;
       const pending = proxyIdentity(req) ? null : pendingEntry(req);
       if (identity) store.identities.link(participant, participant.name, identity, pending ? { account: { issuer: pending.issuer, subject: pending.subject } } : {});
-      res.cookie(COOKIE, store.signins.startSession(participant), { httpOnly: true, sameSite: 'strict', secure: secureCookies(req, options.publicUrl), path: basePath(), maxAge: SESSION_TTL_MS });
+      res.cookie(COOKIE, store.signins.startSession(participant), { httpOnly: true, ...cookieFlags(req, 'strict'), path: basePath(), maxAge: SESSION_TTL_MS });
       res.status(201).json({ name: participant.name, token });
     } catch (err) {
       if (err instanceof OrcoError && err.code === 'forbidden') logins.hit(ip);
@@ -728,8 +753,7 @@ export function createApp(store: Store, options: AppOptions = {}) {
     // everywhere then reaches it too.
     res.cookie(COOKIE, store.signins.startSession(participant), {
       httpOnly: true,
-      sameSite: 'strict',
-      secure: secureCookies(req, options.publicUrl),
+      ...cookieFlags(req, 'strict'),
       path: basePath(),
       maxAge: SESSION_TTL_MS,
     });
@@ -753,7 +777,7 @@ export function createApp(store: Store, options: AppOptions = {}) {
       logins.hit(ip);
       throw err;
     }
-    res.cookie(COOKIE, used.session, { httpOnly: true, sameSite: 'strict', secure: secureCookies(req, options.publicUrl), path: basePath(), maxAge: SESSION_TTL_MS });
+    res.cookie(COOKIE, used.session, { httpOnly: true, ...cookieFlags(req, 'strict'), path: basePath(), maxAge: SESSION_TTL_MS });
     res.json({ name: used.participant.name, firstTime: used.firstTime });
   });
 
@@ -777,14 +801,14 @@ export function createApp(store: Store, options: AppOptions = {}) {
     if (me.kind !== 'user' || me.scope) throw new OrcoError('forbidden', 'Only people have browser sessions');
     const ended = store.signins.endAll(me.id);
     store.audit.record(me, 'session.end_all', { subject: `user:${me.name}`, detail: { ended } });
-    res.clearCookie(COOKIE, { path: basePath() });
+    res.clearCookie(COOKIE, { path: basePath(), ...(embedded ? cookieFlags(req, 'strict') : {}) });
     res.json({ ended });
   });
 
   app.delete('/api/session', async (req, res) => {
     const token = readCookie(req.headers.cookie, COOKIE);
     if (token && store.signins.isSession(token)) store.signins.end(token);
-    res.clearCookie(COOKIE, { path: basePath() });
+    res.clearCookie(COOKIE, { path: basePath(), ...(embedded ? cookieFlags(req, 'strict') : {}) });
     // Signed in through a hub (#143): sign out there too, with the ID token as the hint.
     const idToken = readCookie(req.headers.cookie, OIDC_IDT_COOKIE);
     res.clearCookie(OIDC_IDT_COOKIE, { path: basePath() });
@@ -2978,12 +3002,14 @@ export function createApp(store: Store, options: AppOptions = {}) {
 
   app.use('/api', api);
 
+  // Embedded in a hub (#157): the hidden sign-in frame goes to the hub's sign-in page and back.
+  const hubFrame = embedded && oidc ? `; frame-src 'self' ${new URL(oidc.config.issuer).origin}` : '';
   app.use(
     express.static(WEB_DIR, {
       setHeaders: (res) => {
         res.setHeader(
           'Content-Security-Policy',
-          `default-src 'self'; img-src 'self' data: blob:; style-src 'self'; script-src 'self'; connect-src 'self'; frame-ancestors ${frameAncestors()}`,
+          `default-src 'self'; img-src 'self' data: blob:; style-src 'self'; script-src 'self'; connect-src 'self'; frame-ancestors ${frameAncestors()}${hubFrame}`,
         );
         res.setHeader('X-Content-Type-Options', 'nosniff');
         res.setHeader('Referrer-Policy', 'no-referrer');

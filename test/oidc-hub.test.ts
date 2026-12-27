@@ -17,6 +17,8 @@ let nextUser: { sub: string; username: string; groups: string[] } = { sub: 'u-1'
 const codes = new Map<string, { nonce: string; challenge: string; user: typeof nextUser }>();
 let lastTokenRequest: { auth: string | undefined; clientId: string | null; scope: string | null } = { auth: undefined, clientId: null, scope: null };
 let lastScope: string | null = null;
+let lastPrompt: string | null = null;
+let loginRequired = false;
 
 const b64 = (value: unknown) => Buffer.from(JSON.stringify(value)).toString('base64url');
 function sign(claims: Record<string, unknown>): string {
@@ -37,6 +39,12 @@ function hub(): Server {
     if (url.pathname === '/jwks') return json({ keys: [jwk] });
     if (url.pathname === '/authorize') {
       lastScope = url.searchParams.get('scope');
+      lastPrompt = url.searchParams.get('prompt');
+      // Nobody signed in at the hub: a silent try comes straight back with login_required.
+      if (lastPrompt === 'none' && loginRequired) {
+        res.writeHead(302, { Location: `${url.searchParams.get('redirect_uri')}?error=login_required&state=${url.searchParams.get('state')}` });
+        return res.end();
+      }
       const code = `code-${codes.size + 1}`;
       codes.set(code, { nonce: url.searchParams.get('nonce')!, challenge: url.searchParams.get('code_challenge')!, user: nextUser });
       res.writeHead(302, { Location: `${url.searchParams.get('redirect_uri')}?code=${code}&state=${url.searchParams.get('state')}` });
@@ -65,7 +73,7 @@ let store: Store;
 let base: string;
 let stop: () => Promise<void>;
 
-async function signIn(jar: Map<string, string>): Promise<string> {
+async function signIn(jar: Map<string, string>, start = '/auth/oidc/start'): Promise<string> {
   const send = (url: string, init: RequestInit = {}) => fetch(url, { redirect: 'manual', ...init, headers: { ...(init.headers ?? {}), Cookie: [...jar].map(([k, v]) => `${k}=${v}`).join('; ') } });
   const keep = (res: Response) => {
     for (const line of res.headers.getSetCookie()) {
@@ -75,7 +83,7 @@ async function signIn(jar: Map<string, string>): Promise<string> {
       else jar.set(k!, v.join('='));
     }
   };
-  let res = await send(`${base}/auth/oidc/start`);
+  let res = await send(`${base}${start}`);
   keep(res);
   res = await send(res.headers.get('location')!);
   res = await send(res.headers.get('location')!);
@@ -143,6 +151,44 @@ describe('sign in with a company OIDC hub (#143)', () => {
     assert.equal(`${url.origin}${url.pathname}`, `${issuer}/logout`);
     assert.ok((url.searchParams.get('id_token_hint') ?? '').split('.').length === 3);
     assert.equal(url.searchParams.get('post_logout_redirect_uri'), `${base}/`);
+  });
+
+  it('inside the hub\'s frame, signs in silently and hands a one-time code back to the framed app (#157)', async () => {
+    nextUser = { sub: 'u-4', username: 'Dee', groups: ['app-orco'] };
+    const jar = new Map<string, string>();
+    const done = await signIn(jar, '/auth/oidc/start?mode=silent');
+    assert.equal(lastPrompt, 'none', 'no screen at the hub');
+    const code = /^\/signin-done\.html#code=([\w-]+)$/.exec(done)?.[1];
+    assert.ok(code, done);
+    const res = await fetch(`${base}/api/signin`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code }) });
+    assert.equal(res.status, 200);
+    // The framed app's own session cookie crosses into the frame.
+    const cookie = res.headers.getSetCookie().find((c) => c.startsWith('orco_token=')) ?? '';
+    assert.match(cookie, /SameSite=None/i);
+    assert.match(cookie, /Secure/);
+    assert.match(cookie, /Partitioned/);
+    assert.equal((await fetch(`${base}/api/signin`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code }) })).status >= 400, true, 'the code works once');
+    // A normal start asks the hub normally.
+    await signIn(new Map());
+    assert.equal(lastPrompt, null);
+  });
+
+  it('a silent try with nobody signed in at the hub ends quietly, for the one-click popup (#157)', async () => {
+    loginRequired = true;
+    try {
+      for (let i = 0; i < 12; i++) assert.equal(await signIn(new Map(), '/auth/oidc/start?mode=silent'), '/signin-done.html#error=denied');
+      // Twelve silent misses did not lock anyone out: a popup sign-in still works.
+      loginRequired = false;
+      nextUser = { sub: 'u-5', username: 'Eve', groups: ['app-orco'] };
+      assert.match(await signIn(new Map(), '/auth/oidc/start?mode=popup'), /^\/signin-done\.html#code=/);
+    } finally {
+      loginRequired = false;
+    }
+  });
+
+  it('lets the hidden sign-in frame reach the hub (#157)', async () => {
+    const res = await fetch(`${base}/`);
+    assert.match(res.headers.get('content-security-policy') ?? '', new RegExp(`frame-src 'self' ${issuer.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`));
   });
 
   it('lets only listed https origins frame the app', () => {

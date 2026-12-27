@@ -101,7 +101,7 @@ export class Oidc {
    * Starts a sign-in: where to send the browser, and a cookie (sealed, short-lived) that must come
    * back with it. Nothing is stored on the server, so nobody can crowd out other people's sign-ins.
    */
-  async start(): Promise<{ url: string; cookie: string }> {
+  async start(options: { silent?: boolean } = {}): Promise<{ url: string; cookie: string }> {
     const d = await this.discover();
     const state = b64url(randomBytes(24));
     const nonce = b64url(randomBytes(24));
@@ -116,6 +116,8 @@ export class Oidc {
       nonce,
       code_challenge: b64url(sha256(verifier)),
       code_challenge_method: 'S256',
+      // Seamless sign-in inside a parent app's frame (#157): no screen, just yes or "login_required".
+      ...(options.silent ? { prompt: 'none' } : {}),
     }).toString();
     return { url: url.toString(), cookie: this.seal({ state, nonce, verifier, expiresAt: this.now() + PENDING_TTL_MS }) };
   }
