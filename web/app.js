@@ -15,6 +15,7 @@ import { codeChildren, renderMarkdown } from './markdown.js';
 import * as notify from './notify.js';
 import { createGuide } from './guide.js';
 import { createNeeds } from './needs.js';
+import { createMine } from './mine.js';
 import { createPortfolio } from './portfolio.js';
 import { createTickets } from './tickets.js';
 
@@ -2136,8 +2137,8 @@ function projectSwitch(current, target) {
 function renderRoomTitle() {
   const title = $('room-title');
   title.replaceChildren();
-  if (state.view === 'portfolio' || state.view === 'needs') {
-    const name = state.view === 'needs' ? 'Needs you' : 'Portfolio';
+  if (state.view === 'portfolio' || state.view === 'needs' || state.view === 'mine') {
+    const name = state.view === 'needs' ? 'Needs you' : state.view === 'mine' ? 'My tasks' : 'Portfolio';
     title.append(name);
     for (const id of ['add-member', 'show-locks', 'audit-log', 'show-members', 'more']) $(id).hidden = true;
     document.title = `${name} · Orco`;
@@ -2235,6 +2236,8 @@ function setView(view) {
   $('portfolio-view').hidden = view !== 'portfolio';
   $('portfolio').classList.toggle('active', view === 'portfolio');
   $('needs-view').hidden = view !== 'needs';
+  $('mine-view').hidden = view !== 'mine';
+  $('mine').classList.toggle('active', view === 'mine');
   $('needs').classList.toggle('active', view === 'needs');
   $('tab-needs').classList.toggle('active', view === 'needs');
   $('tab-rooms').classList.toggle('active', view === 'room');
@@ -2265,6 +2268,15 @@ async function selectRoom() {
   const link = /^#!(m|t)\/(\d+)$/.exec(location.hash);
   if (link) return openLink(link[1], Number(link[2]));
   state.viewHash = location.hash || undefined;
+  // My tasks and project progress (#154), the simple view's home.
+  if (location.hash === '#!mine') {
+    setView('mine');
+    renderNav();
+    renderRoomTitle();
+    if (state.panel === 'thread' || state.panel === 'locks' || state.panel === 'members') closePanel();
+    await myTasks.show();
+    return;
+  }
   if (location.hash === '#!needs') {
     setView('needs');
     renderNav();
@@ -3763,6 +3775,16 @@ function showNotifications() {
 
 $('other-device').addEventListener('click', () => void guide.showOtherDevice());
 $('new-token').addEventListener('click', () => void guide.showNewToken());
+$('mine').addEventListener('click', () => (location.hash = '#!mine'));
+$('view-toggle').addEventListener('click', async () => {
+  try {
+    await api('/me/ui-mode', { method: 'PUT', body: { mode: state.me.uiMode?.mode === 'simple' ? 'full' : 'simple' } });
+    location.hash = '';
+    location.reload();
+  } catch (err) {
+    alert(err.message);
+  }
+});
 $('logout-all').addEventListener('click', async () => {
   if (!confirm('Sign out of Orco in every browser, including this one, and cancel sign-in links you have not used? Your token for the command line keeps working.')) return;
   try {
@@ -4278,7 +4300,12 @@ async function start() {
   } catch {
     // No stored address.
   }
-  if (!location.hash && state.me.kind === 'user' && state.projects.length > 0) history.replaceState(null, '', '#!needs');
+  // Simple member mode (#154): fewer places, no agent features; the switch shows unless an admin locked it.
+  const simple = state.me.uiMode?.mode === 'simple';
+  document.body.classList.toggle('simple', simple);
+  $('view-toggle').hidden = state.me.kind !== 'user' || Boolean(state.me.uiMode?.locked);
+  $('view-toggle').querySelector('.label').textContent = simple ? 'Full view' : 'Simple view';
+  if (!location.hash && state.me.kind === 'user' && state.projects.length > 0) history.replaceState(null, '', simple ? '#!mine' : '#!needs');
   await selectRoom();
   if (state.me.kind === 'user' && state.projects.length === 0 && !guide.stepsDismissed()) void guide.showSteps();
   clearSignedOut();
@@ -4508,6 +4535,8 @@ const needs = createNeeds({
   me: () => state.me,
   notifyConfigure: (settings) => notify.configure(settings),
 });
+
+const myTasks = createMine({ api, el, $, notify: (m) => alert(m) });
 
 const portfolio = createPortfolio({
   api,

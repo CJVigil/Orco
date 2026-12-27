@@ -868,6 +868,7 @@ export function createPortfolio(ctx) {
       el('div', { class: 'pf-row' }, name, email, el('button', { class: 'small', type: 'button', text: 'Add person', onclick: () => void add() })),
       result,
       tokenRow(copyRow),
+      viewRow(),
       el('p', { class: 'small muted', text: 'Someone lost access? Whoever runs the server makes them a new sign-in link with orco user link <name>.' }),
     );
   }
@@ -969,6 +970,25 @@ export function createPortfolio(ctx) {
       el('div', { class: 'pf-row' }, name, read.label, act.label, el('button', { class: 'small', type: 'button', text: 'Make token', onclick: () => void add() })),
       out,
     );
+  }
+
+  /** Simple member mode (#154): an org admin sets someone's view, and may lock it. */
+  function viewRow() {
+    const who = el('input', { placeholder: 'Their name', 'aria-label': 'Whose view to set' });
+    const mode = el('select', { 'aria-label': 'View' }, el('option', { value: 'simple', text: 'Simple view (My tasks, team board)' }), el('option', { value: 'full', text: 'Full view' }));
+    const lock = el('input', { type: 'checkbox' });
+    const go = async () => {
+      const name = who.value.trim();
+      if (!name) return;
+      try {
+        const r = await api(`/users/${encodeURIComponent(name)}/ui-mode`, { method: 'PUT', body: { mode: mode.value, locked: lock.checked } });
+        notify(`${name} now has the ${r.mode} view${r.locked ? ', locked' : ''}.`);
+        who.value = '';
+      } catch (err) {
+        notify(err.message);
+      }
+    };
+    return el('div', { class: 'pf-row' }, who, mode, el('label', { class: 'small' }, lock, ' They cannot switch'), el('button', { class: 'small', type: 'button', text: 'Set view', onclick: () => void go() }));
   }
 
   /** An org admin replaces a locked-out person's token (#151). */

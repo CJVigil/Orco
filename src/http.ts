@@ -825,6 +825,7 @@ export function createApp(store: Store, options: AppOptions = {}) {
       outline: store.outline.enabled ? (store.db.prepare('SELECT base_url FROM outline_settings WHERE id = 1').get() as { base_url: string }).base_url : null,
       ...(me.kind === 'user' && !me.scope ? { attention: store.attention.settings(me) } : {}),
       ...(me.kind === 'user' && !me.scope ? { logins: store.identities.of(me.id) } : {}),
+      ...(me.kind === 'user' && !me.scope ? { uiMode: store.uiMode(me) } : {}),
     });
   });
   // How a person wants to be interrupted: notification level, quiet hours, time zone, daily digest.
@@ -1006,6 +1007,13 @@ export function createApp(store: Store, options: AppOptions = {}) {
     const agent = store.participantByName(String(req.params.name));
     if (me.kind !== 'user' || me.scope || !agent || agent.kind !== 'agent' || agent.ownerId !== me.id) throw new OrcoError('not_found', 'You have no agent by that name');
     res.json({ name: agent.name, token: store.rotateToken(agent.name) });
+  });
+  // Simple member mode (#154): your own view, or (org admins) anyone's, optionally locked.
+  api.put('/me/ui-mode', (req, res) => {
+    res.json(store.setUiMode(req.participant!, req.participant!.name, req.body?.mode));
+  });
+  api.put('/users/:name/ui-mode', (req, res) => {
+    res.json(store.setUiMode(req.participant!, String(req.params.name), req.body?.mode, req.body?.locked));
   });
   // Integration tokens (#159, #152): org admins make, list and revoke them; the token is shown once.
   api.get('/integrations', (req, res) => {

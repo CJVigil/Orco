@@ -39,6 +39,7 @@
           <input id="search-input" type="search" placeholder="Search" aria-label="Search messages, tickets, notes and tasks" autocomplete="off" />
         </form>
         <button id="needs" class="inbox-link" type="button" data-icon="task"><span class="label">Needs you</span><span id="needs-count" class="badge" hidden></span></button>
+        <button id="mine" class="inbox-link" type="button" data-icon="list"><span class="label">My tasks</span></button>
         <button id="inbox" class="inbox-link" type="button" data-icon="inbox">
           <span>Inbox</span>
           <span id="inbox-badge" class="badge" hidden></span>
@@ -57,6 +58,7 @@
               <button id="new-project" class="ghost small" type="button" data-icon="folder-plus"><span class="label">New project</span></button>
               <button id="help" class="ghost small" type="button" data-icon="help"><span class="label">How Orco works</span></button>
               <button id="other-device" class="ghost small" type="button" data-icon="link"><span class="label">Sign in on another device</span></button>
+              <button id="view-toggle" class="ghost small" type="button" data-icon="grid" hidden><span class="label">Simple view</span></button>
               <button id="new-token" class="ghost small" type="button" data-icon="lock"><span class="label">New personal token</span></button>
               <button id="logout" class="ghost small" type="button" data-icon="log-out"><span class="label">Sign out</span></button>
               <button id="logout-all" class="ghost small" type="button" data-icon="log-out"><span class="label">Sign out everywhere</span></button>
@@ -100,6 +102,7 @@
         <section id="tickets-view" class="tickets-view" aria-label="Tickets" hidden></section>
         <section id="portfolio-view" class="tickets-view" aria-label="Portfolio" hidden></section>
         <section id="needs-view" class="tickets-view" aria-label="Needs you" hidden></section>
+        <section id="mine-view" class="tickets-view mine-view" aria-label="My tasks" hidden></section>
         <div id="work-status" class="work-status" role="status" aria-live="polite" hidden></div>
         <div id="composer-pending" class="pending" aria-label="Images to send"></div>
         <form id="composer" class="composer">

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Simple member mode (#154): a *Simple view* for people outside engineering shows *My tasks* (their open tickets with status and progress right there), each project's progress with its team board, and tickets, without rooms, agents, locks, approvals or Portfolio. People switch it from the menu under their name; org admins set it for someone and can lock it (*Portfolio → Controls → People*, `PUT /api/users/:name/ui-mode`). *My tasks* is in the sidebar for everyone.
+
 - Full organization export (#155): *Portfolio → Controls → Your data* or `orco export-org <folder>` writes everything (people and their emails, projects with statuses, folders, labels, milestones and notes, every ticket with comments, history, criteria and files) as one JSON bundle plus people, tickets and comments CSVs. *Import* or `orco import-org` rebuilds it in a server with no projects yet, with the same ticket numbers, authors and times. Tokens are never exported.
 
 - Inbound tickets from another system (#156): an integration token with the `intake` scope posts requests to `POST /api/integration/intake` with its own reference and a link back. They wait in the project's *Needs review* list until a person accepts (optionally assigning) or dismisses them; the same reference sent again updates the request or the ticket it became, and the ticket shows its source.

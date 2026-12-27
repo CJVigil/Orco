@@ -492,6 +492,31 @@ export class Store {
    * Replaces a token. `actor` is who did it (null from the command line); `keepSession` is the browser
    * session a person used to replace their own, which stays signed in while every other one ends.
    */
+  /**
+   * Simple member mode (#154): which view a person sees, and whether they may switch. A person
+   * switches their own unless an org admin locked it; org admins set and lock anyone's.
+   */
+  uiMode(person: Participant): { mode: 'full' | 'simple'; locked: boolean } {
+    const row = this.db.prepare('SELECT ui_mode, ui_mode_locked FROM participants WHERE id = ?').get(person.id) as { ui_mode: string | null; ui_mode_locked: number } | undefined;
+    return { mode: row?.ui_mode === 'simple' ? 'simple' : 'full', locked: row?.ui_mode_locked === 1 };
+  }
+
+  setUiMode(actor: Participant, name: string, mode: unknown, locked?: unknown): { mode: 'full' | 'simple'; locked: boolean } {
+    if (mode !== 'full' && mode !== 'simple') throw new OrcoError('invalid', 'The view is full or simple');
+    if (actor.kind !== 'user' || actor.scope || actor.via) throw new OrcoError('forbidden', 'Only people choose their view');
+    const person = this.participantByName(name);
+    if (!person || person.kind !== 'user' || this.isSystem(person)) throw new OrcoError('not_found', `No person named ${name}`);
+    const admin = this.isOrgAdmin(actor);
+    if (person.id !== actor.id && !admin) throw new OrcoError('forbidden', 'Only org admins choose the view for someone else');
+    if (!admin && this.uiMode(person).locked) throw new OrcoError('forbidden', 'An org admin set your view; ask them to change it');
+    if (locked !== undefined && !admin) throw new OrcoError('forbidden', 'Only org admins lock a view');
+    this.db
+      .prepare('UPDATE participants SET ui_mode = ?, ui_mode_locked = coalesce(?, ui_mode_locked) WHERE id = ?')
+      .run(mode, locked === undefined ? null : locked ? 1 : 0, person.id);
+    this.audit.record(actor, 'person.ui_mode', { subject: `user:${person.name}`, detail: { mode, locked: locked ?? null } });
+    return this.uiMode(person);
+  }
+
   rotateToken(name: string, options: { actor?: Participant | null; keepSession?: string } = {}): string {
     const participant = this.participantByName(name);
     if (!participant || this.isSystem(participant)) throw new OrcoError('not_found', `No user or agent named ${name}`);

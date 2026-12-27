@@ -1506,6 +1506,10 @@ export const MIGRATIONS = [
   ALTER TABLE tickets ADD COLUMN source_name TEXT;
   ALTER TABLE tickets ADD COLUMN source_ref TEXT;
   ALTER TABLE tickets ADD COLUMN source_url TEXT;
+  `,  // 73: simple member mode (#154): My tasks, the team board and project pages, without agent features.
+  `
+  ALTER TABLE participants ADD COLUMN ui_mode TEXT;
+  ALTER TABLE participants ADD COLUMN ui_mode_locked INTEGER NOT NULL DEFAULT 0;
   `,
 ];
 
