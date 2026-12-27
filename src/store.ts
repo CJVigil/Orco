@@ -9,6 +9,7 @@ import { Journal } from './journal.js';
 import { Integrations } from './integrations.js';
 import { QuickNotes } from './quicknotes.js';
 import { ProjectTemplates } from './templates.js';
+import { Intake } from './intake.js';
 import { ToolLevels, type ToolAccess } from './tooltable.js';
 import { Guests } from './guests.js';
 import { Incidents } from './incidents.js';
@@ -319,6 +320,7 @@ export class Store {
   readonly integrations: Integrations;
   readonly quickNotes: QuickNotes;
   readonly templates: ProjectTemplates;
+  readonly intake: Intake;
   readonly roomStatus: RoomStatuses;
   readonly safety: Safety;
   readonly attention: Attention;
@@ -386,6 +388,7 @@ export class Store {
     this.integrations = new Integrations(this);
     this.quickNotes = new QuickNotes(this);
     this.templates = new ProjectTemplates(this);
+    this.intake = new Intake(this);
     this.roomStatus = new RoomStatuses(this);
     this.safety = new Safety(this);
     this.attention = new Attention(this);

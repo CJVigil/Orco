@@ -44,3 +44,23 @@ curl -X POST -H "Authorization: Bearer $TOKEN" -H "X-Orco-Act-As: ben@example.co
   are refused: those stay with the person.
 - Without `X-Orco-Act-As` (or without the `act_as` scope), the token reaches only
   `/api/integration/people`.
+
+## Raise tickets from another system (`intake`)
+
+A company system (a customer-request inbox, say) raises a ticket when something needs a team's work:
+
+```bash
+curl -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"project": "ops", "external_ref": "REQ-1042", "title": "Customer: broken pallet on delivery",
+       "description": "Photos in the inbox", "url": "https://inbox.example.com/requests/1042"}' \
+  https://orco.example.com/api/integration/intake
+```
+
+- New requests wait in the project's *Needs review* list above the board. Nothing reaches the
+  board until a person in the project accepts it (optionally assigning it) or dismisses it.
+- `external_ref` is the request's id in your system: sending the same one again updates the waiting
+  request, or the ticket it became (title, description, link), instead of making another.
+- The ticket links back to your record (`source` on the ticket, and the first line of its
+  description). Status and comments made in Orco stay.
+- The token is stored only as a hash and sent as a bearer token over HTTPS; requests have no
+  separate signature, since Orco never keeps a shared secret it could check one against.

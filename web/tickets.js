@@ -277,7 +277,7 @@ export function createTickets(ctx) {
   async function load() {
     const project = t.project;
     const p = encodeURIComponent(project);
-    const [plan, tickets, notes, schedules, files, artifacts, spend, report, integrations] = await Promise.all([
+    const [plan, tickets, notes, schedules, files, artifacts, spend, report, integrations, intake] = await Promise.all([
       api(`/projects/${p}/plan`),
       fetchTickets(),
       t.tab === 'notes' ? api(`/projects/${p}/notes`) : Promise.resolve(t.notes ?? []),
@@ -289,8 +289,11 @@ export function createTickets(ctx) {
       t.tab === 'integrations'
         ? Promise.all([api(`/hooks?project=${p}`), api(`/projects/${p}/secrets`), api(`/leases?project=${p}`), api(`/projects/${p}/actions`), api(`/projects/${p}/forms`)]).then(([hooks, secrets, leases, actions, forms]) => ({ hooks, secrets, leases, actions, forms }))
         : Promise.resolve(t.integrations ?? null),
+      // Inbound requests waiting for review (#156).
+      api(`/intake?project=${p}`).then((r) => r.pending).catch(() => []),
     ]);
     if (t.project !== project) return;
+    t.intake = intake;
     t.plan = plan;
     t.notes = notes;
     t.schedules = schedules;
@@ -1192,8 +1195,9 @@ export function createTickets(ctx) {
     const canceled = t.tickets.filter((x) => x.status.category === 'canceled').length;
     const note = canceled ? el('p', { class: 'muted small board-note', text: `${canceled} canceled ${canceled === 1 ? 'ticket is' : 'tickets are'} in the List view.` }) : null;
     const groups = lanes(groupMode(), t.tickets.filter((x) => x.status.category !== 'canceled'));
-    if (groups) return [renderLaneBoard(columns, groups), note];
+    if (groups) return [intakeQueue(), renderLaneBoard(columns, groups), note];
     const { byStatus, hidden } = focusCells(columns, t.tickets);
+    const queue = intakeQueue();
     const board = el(
       'div',
       { class: 'board' },
@@ -1220,7 +1224,39 @@ export function createTickets(ctx) {
         );
       }),
     );
-    return [board, note];
+    return [queue, board, note];
+  }
+
+  /*
+   * Inbound requests from another system waiting for a person (#156): nothing reaches the board until
+   * accepted (optionally assigned); dismissed ones go away.
+   */
+  function intakeQueue() {
+    if (!t.intake?.length) return null;
+    const act = async (path, body) => {
+      try {
+        await api(path, { method: 'POST', body });
+        await load();
+      } catch (err) {
+        notify(err.message);
+      }
+    };
+    return el(
+      'section',
+      { class: 'intake-queue' },
+      el('h3', { text: `Needs review · ${t.intake.length} inbound request${t.intake.length === 1 ? '' : 's'}` }),
+      t.intake.map((item) => {
+        const who = select('', [['', 'Unassigned'], ...t.plan.members.map((m) => [m.name, m.kind === 'agent' ? `${m.name} (agent)` : m.name])], () => {}, { 'aria-label': `Assign ${item.title}` });
+        return el(
+          'div',
+          { class: 'intake-item' },
+          el('div', { class: 'intake-main' }, el('strong', { text: item.title }), el('div', { class: 'muted small' }, `${item.source} · `, item.url ? el('a', { href: item.url, target: '_blank', rel: 'noopener noreferrer', text: item.externalRef }) : item.externalRef, ` · ${ago(item.updatedAt)}`)),
+          who,
+          el('button', { class: 'small', type: 'button', text: 'Accept', onclick: () => void act(`/intake/${item.id}/accept`, who.value ? { assignee: who.value } : {}) }),
+          el('button', { class: 'ghost small', type: 'button', text: 'Dismiss', onclick: () => void act(`/intake/${item.id}/dismiss`, {}) }),
+        );
+      }),
+    );
   }
 
   /* List */

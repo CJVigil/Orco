@@ -179,6 +179,8 @@ export interface TicketSummary {
   progress: { percent: number; from: 'checklist' | 'manual' } | null;
   /** The value set by hand, kept even while a checklist decides progress. */
   manualProgress: number | null;
+  /** The system it came from (#156), with its own reference and a link back. */
+  source: { name: string; ref: string; url: string | null } | null;
   /** The one next thing to do, and who it is for. */
   nextStep: { text: string; for: string | null } | null;
   /**
@@ -420,6 +422,9 @@ interface TicketRow {
   handoff_at: string | null;
   blocked_reason: string;
   progress: number | null;
+  source_name: string | null;
+  source_ref: string | null;
+  source_url: string | null;
   closed_reason: 'duplicate' | 'superseded' | null;
   next_step: string | null;
   next_step_for: string | null;
@@ -450,7 +455,7 @@ const TICKET_SELECT = `
          t.cycle_id, cy.number AS cycle_number, t.task_id, tk.state AS task_state, tk.updated_at AS task_since, tk.steps AS task_steps,
          ap.state AS task_approval_state,
          (SELECT q.id FROM questions q WHERE q.task_id = t.task_id AND q.state = 'open') AS task_open_question,
-         t.handoff, hb.name AS handoff_by, t.handoff_at, t.blocked_reason, t.progress, t.closed_reason, t.closed_for,
+         t.handoff, hb.name AS handoff_by, t.handoff_at, t.blocked_reason, t.progress, t.source_name, t.source_ref, t.source_url, t.closed_reason, t.closed_for,
          t.next_step, nsf.name AS next_step_for, t.waiting_outside, t.waiting_on AS waiting_on_id, wo.name AS waiting_on, t.waiting_ask, t.waiting_since, t.waiting_snoozed_until, t.waiting_options, t.status_changed_at,
          t.folder_id, f.name AS folder, f.emoji AS folder_emoji,
          t.sort, t.created_at, t.updated_at, t.started_at, t.completed_at, t.private, t.creator_id
@@ -1223,6 +1228,21 @@ export class Tickets {
     this.store.audit.record(actor, 'ticket.comment', { projectId: row.project_id, subject: `ticket:${refOf(row)}`, detail: { text } });
     this.changed(row);
     return this.detail(actor, row.id);
+  }
+
+  /**
+   * The system a ticket came from sent an update (#156): its title, description and link follow,
+   * with a history entry naming the source. Orco-side work (status, comments) is untouched.
+   */
+  fromSource(id: number, source: string, input: { title: string; description: string; url: string | null }): void {
+    const row = this.row(id);
+    if (!row) return;
+    const changes: { field: string; from: unknown; to: unknown }[] = [];
+    if (input.title !== row.title) changes.push({ field: 'title', from: row.title, to: input.title });
+    if (input.description !== row.description) changes.push({ field: 'description', from: '(earlier text)', to: `(updated by ${source})` });
+    this.store.db.prepare(`UPDATE tickets SET title = ?, description = ?, source_url = ?, updated_at = ${NOW_SQL} WHERE id = ?`).run(input.title, input.description, input.url, id);
+    if (changes.length) this.activity(id, null, 'change', null, { changes, source });
+    this.changed(row);
   }
 
   /**
@@ -2174,6 +2194,7 @@ export class Tickets {
         blocked: (blockedBy.get(row.id)?.length ?? 0) > 0 || row.blocked_reason !== '',
         criteria: criteria.get(row.id) ?? { done: 0, total: 0 },
         progress: ticketProgress(criteria.get(row.id), row.progress),
+        source: row.source_name ? { name: row.source_name, ref: row.source_ref ?? '', url: row.source_url } : null,
         manualProgress: row.progress,
         sort: row.sort,
         createdAt: row.created_at,

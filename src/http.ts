@@ -515,6 +515,16 @@ export function createApp(store: Store, options: AppOptions = {}) {
     res.json(store.integrations.personByEmail(integration, email));
   });
 
+  // Inbound tickets from another system (#156): an integration token with the intake scope.
+  app.post('/api/integration/intake', express.json({ limit: '64kb' }), (req, res) => {
+    const bearer = /^Bearer (\S+)$/.exec(req.headers.authorization ?? '')?.[1];
+    const integration = bearer && isIntegrationToken(bearer) ? store.integrations.authenticate(bearer) : null;
+    if (!integration) throw new OrcoError('forbidden', 'Use an integration token with the intake scope');
+    const b = req.body ?? {};
+    const item = store.intake.receive(integration, { project: b.project, externalRef: b.external_ref ?? b.externalRef, title: b.title, description: b.description, url: b.url });
+    res.status(item.created ? 201 : 200).json(item);
+  });
+
   // Restore over HTTPS (#149): 404 unless ORCO_RESTORE_TOKEN is set; only into a server with nobody on it.
   app.post('/api/admin/restore', (req, res, next) => {
     // Off: the same answer as a route that does not exist.
@@ -1632,6 +1642,20 @@ export function createApp(store: Store, options: AppOptions = {}) {
     const id = optionalInt(req.params.id);
     if (id === undefined) throw new OrcoError('invalid', 'Expected a history entry id');
     res.json(store.tickets.removeText(req.participant!, String(req.params.ref), id, typeof req.body?.field === 'string' ? req.body.field : undefined));
+  });
+  // The review queue for inbound requests (#156): people accept them onto the board or dismiss them.
+  api.get('/intake', (req, res) => {
+    res.json({ pending: store.intake.pending(req.participant!, typeof req.query.project === 'string' ? req.query.project : undefined) });
+  });
+  api.post('/intake/:id/accept', (req, res) => {
+    const id = optionalInt(req.params.id);
+    if (id === undefined) throw new OrcoError('invalid', 'Expected a request id');
+    res.json(store.intake.accept(req.participant!, id, { project: typeof req.body?.project === 'string' ? req.body.project : undefined, assignee: typeof req.body?.assignee === 'string' ? req.body.assignee : null }));
+  });
+  api.post('/intake/:id/dismiss', (req, res) => {
+    const id = optionalInt(req.params.id);
+    if (id === undefined) throw new OrcoError('invalid', 'Expected a request id');
+    res.json(store.intake.dismiss(req.participant!, id));
   });
   // Quick notes (#161).
   api.get('/projects/:project/quick-notes', (req, res) => {

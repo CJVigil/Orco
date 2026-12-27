@@ -12,11 +12,12 @@ import { hashToken } from './tokens.js';
  *   people:read  look up a member by the email they sign in with (GET /api/integration/people).
  *   act_as       act for a member who asked it to (X-Orco-Act-As: <email or name>): the request runs
  *                as that member, with their permissions, and is recorded as "<member> via <integration>".
+ *   intake       raise tickets from its own records into a project's review queue (#156).
  *
  * An integration token reaches only the integration routes and, acting for a member, ticket and
  * message work; never consent settings, approvals, the audit log or anything an admin does.
  */
-export const INTEGRATION_SCOPES = ['people:read', 'act_as'] as const;
+export const INTEGRATION_SCOPES = ['people:read', 'act_as', 'intake'] as const;
 export type IntegrationScope = (typeof INTEGRATION_SCOPES)[number];
 
 export interface Integration {

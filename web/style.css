@@ -7027,3 +7027,10 @@ select {
 .remove-text { margin-left: 8px; opacity: 0; }
 .activity-comment:hover .remove-text, .activity-event:hover .remove-text, .remove-text:focus { opacity: 1; }
 @media (hover: none) { .remove-text { opacity: 1; } }
+
+/* Inbound requests waiting for review (#156). */
+.intake-queue { margin: 8px 16px 0; padding: 10px 12px; border: 1px solid var(--border, #e5e7eb); border-radius: 10px; background: var(--sheet, #fff); }
+.intake-queue h3 { margin: 0 0 6px; font-size: 13px; }
+.intake-item { display: flex; align-items: center; gap: 8px; padding: 6px 0; border-top: 1px solid var(--border, #e5e7eb); }
+.intake-item:first-of-type { border-top: 0; }
+.intake-main { flex: 1; min-width: 0; }

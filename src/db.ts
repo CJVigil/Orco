@@ -1485,6 +1485,27 @@ export const MIGRATIONS = [
   `
   ALTER TABLE projects ADD COLUMN template TEXT;
   ALTER TABLE projects ADD COLUMN code_features INTEGER NOT NULL DEFAULT 1;
+  `,  // 72: inbound tickets from another system (#156): a review queue, and the link back on a ticket.
+  `
+  CREATE TABLE intake_items (
+    id INTEGER PRIMARY KEY,
+    integration_id INTEGER NOT NULL REFERENCES integrations(id),
+    project_id INTEGER NOT NULL REFERENCES projects(id),
+    external_ref TEXT NOT NULL,
+    title TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    url TEXT,
+    state TEXT NOT NULL CHECK (state IN ('pending', 'accepted', 'dismissed')),
+    ticket_id INTEGER REFERENCES tickets(id),
+    decided_by INTEGER REFERENCES participants(id),
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    UNIQUE (integration_id, external_ref)
+  );
+  CREATE INDEX intake_pending ON intake_items (project_id, state);
+  ALTER TABLE tickets ADD COLUMN source_name TEXT;
+  ALTER TABLE tickets ADD COLUMN source_ref TEXT;
+  ALTER TABLE tickets ADD COLUMN source_url TEXT;
   `,
 ];
 

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Inbound tickets from another system (#156): an integration token with the `intake` scope posts requests to `POST /api/integration/intake` with its own reference and a link back. They wait in the project's *Needs review* list until a person accepts (optionally assigning) or dismisses them; the same reference sent again updates the request or the ticket it became, and the ticket shows its source.
+
 - Project templates (#158): *New project* asks what to start from. "team" gives To do, Doing, Waiting, Done, the folders Requests, Maintenance and General, and no code links on tickets; "software" is the usual board and stays the default. Org admins change templates or add their own (`PUT /api/project-templates/:name`).
 
 - Remove confidential text (#160): *Remove text* on a ticket comment or history entry, and the `remove_ticket_text` tool, replace its text with "(removed by ana)" while keeping the entry, its time and its author; it leaves the ticket, its history, `get_ticket` and search. Its author (or the agent's owner) or a project admin can do it. Backups and the append-only audit log keep the original, and the confirmation says so.
